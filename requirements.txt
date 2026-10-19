@@ -8,3 +8,4 @@ google-genai
 anthropic
 tavily-python
 playwright
+pytest
