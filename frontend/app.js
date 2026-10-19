@@ -453,6 +453,13 @@ async function route() {
   return renderProfil();
 }
 
+document.getElementById('cikis-link').onclick = async (e) => {
+  e.preventDefault();
+  try { await api('/cikis', { method: 'POST' }); } catch (_) { /* cikis her halde yapilir */ }
+  state.eposta = null;
+  location.hash = '#/giris';
+};
+
 window.addEventListener('hashchange', route);
 window.addEventListener('DOMContentLoaded', () => {
   if (!location.hash) location.hash = '#/profil';

@@ -11,6 +11,7 @@ from sqlmodel import Session, select
 from backend.models import DogrulamaKodu, Oturum
 
 KOD_GECERLILIK = timedelta(minutes=10)
+KOD_BEKLEME = timedelta(seconds=30)  # ayni epostaya art arda kod gonderimini sinirla
 OTURUM_GECERLILIK = timedelta(days=30)
 MAX_DENEME = 5
 
@@ -40,7 +41,12 @@ def _kod_gonder(eposta: str, kod: str) -> None:
 
 
 def giris_baslat(eposta: str, session: Session) -> None:
+    """ValueError: cok sik kod istendi (KOD_BEKLEME icinde tekrar istek)."""
+    simdi = datetime.now(timezone.utc)
     for eski in session.exec(select(DogrulamaKodu).where(DogrulamaKodu.eposta == eposta)).all():
+        olusturulma = eski.son_gecerlilik - KOD_GECERLILIK
+        if simdi - olusturulma < KOD_BEKLEME:
+            raise ValueError(f"cok sik kod istendi, {int(KOD_BEKLEME.total_seconds())} saniye sonra tekrar dene")
         session.delete(eski)
     kod = f"{secrets.randbelow(1_000_000):06d}"
     session.add(DogrulamaKodu(
@@ -85,3 +91,10 @@ def oturum_eposta(token: str, session: Session) -> str | None:
     if oturum is None or oturum.son_gecerlilik < datetime.now(timezone.utc):
         return None
     return oturum.eposta
+
+
+def oturum_sil(token: str, session: Session) -> None:
+    oturum = session.exec(select(Oturum).where(Oturum.token == token)).first()
+    if oturum is not None:
+        session.delete(oturum)
+        session.commit()

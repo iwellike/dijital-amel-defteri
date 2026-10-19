@@ -28,7 +28,10 @@ init_db()
 
 @app.post("/giris")
 def giris(istek: GirisIstek, session: Session = Depends(get_session)):
-    kimlik.giris_baslat(istek.eposta, session)
+    try:
+        kimlik.giris_baslat(istek.eposta, session)
+    except ValueError as e:
+        raise HTTPException(429, str(e))
     return {"detay": "kod gonderildi"}
 
 
@@ -55,6 +58,14 @@ def gecerli_eposta(oturum: str | None = Cookie(default=None), session: Session =
 @app.get("/ben")
 def ben(eposta: str = Depends(gecerli_eposta)):
     return {"eposta": eposta}
+
+
+@app.post("/cikis")
+def cikis(yanit: Response, oturum: str | None = Cookie(default=None), session: Session = Depends(get_session)):
+    if oturum:
+        kimlik.oturum_sil(oturum, session)
+    yanit.delete_cookie("oturum")
+    return {"detay": "cikis yapildi"}
 
 
 def _tarama_calistir(tarama_id: int, kisi: Kisi) -> None:

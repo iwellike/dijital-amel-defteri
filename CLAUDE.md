@@ -73,6 +73,8 @@ Araç başkasını fişlemek için kullanılmamalı. Arama yalnızca kullanıcı
 ## Çalıştırma
 ```
 pip install -r requirements.txt
+playwright install chromium   # sosyal_tara icin tek seferlik indirme
 cp .env.example .env
 uvicorn backend.main:app --reload
 ```
+Arayüz aynı sunucudan `http://localhost:8000/` adresinde (`frontend/`, StaticFiles).
