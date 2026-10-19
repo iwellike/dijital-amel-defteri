@@ -1,23 +1,28 @@
 """Modül 1 — Dijital Ayak İzi Tarayıcı."""
 import os
+from collections.abc import Iterator
 
 from backend.llm import sor
 from backend.models import Kayit, Kisi
 
 
-def web_ara(kisi: Kisi) -> list[Kayit]:
-    """Tavily ile web + haber araması (ayda 1.000 ücretsiz kredi, arama başına 1)."""
+def _tavily_ara(kisi: Kisi, konu: str, kaynak: str) -> list[Kayit]:
+    """Tavily ile arama (ayda 1.000 ücretsiz kredi, arama başına 1)."""
     if not os.getenv("TAVILY_API_KEY"):
         return []
     from tavily import TavilyClient
 
     client = TavilyClient(os.getenv("TAVILY_API_KEY"))
-    kayitlar = []
-    for konu, kaynak in (("general", "web"), ("news", "haber")):
-        sonuc = client.search(f'"{kisi.ad_soyad}"', topic=konu, max_results=10)
-        for r in sonuc["results"]:
-            kayitlar.append(Kayit(kaynak=kaynak, baslik=r["title"], icerik=r["content"], url=r["url"]))
-    return kayitlar
+    sonuc = client.search(f'"{kisi.ad_soyad}"', topic=konu, max_results=10)
+    return [Kayit(kaynak=kaynak, baslik=r["title"], icerik=r["content"], url=r["url"]) for r in sonuc["results"]]
+
+
+def web_ara(kisi: Kisi) -> list[Kayit]:
+    return _tavily_ara(kisi, "general", "web")
+
+
+def haber_ara(kisi: Kisi) -> list[Kayit]:
+    return _tavily_ara(kisi, "news", "haber")
 
 
 def sosyal_tara(kisi: Kisi) -> list[Kayit]:
@@ -46,8 +51,20 @@ def llm_sorgula(kisi: Kisi) -> list[Kayit]:
     return kayitlar
 
 
-def tara(kisi: Kisi) -> list[Kayit]:
-    kayitlar = []
-    for kaynak in (web_ara, sosyal_tara, sizinti_kontrol, llm_sorgula):
-        kayitlar += kaynak(kisi)
-    return kayitlar
+KAYNAK_FONKSIYONLARI = {
+    "web": web_ara,
+    "haber": haber_ara,
+    "sosyal": sosyal_tara,
+    "sizinti": sizinti_kontrol,
+    "llm": llm_sorgula,
+}
+
+
+def tara_ilerlemeli(kisi: Kisi) -> Iterator[tuple[str, list[Kayit], str | None]]:
+    """Kaynakları sırayla çalıştırır; her biri bitince (asama, kayitlar, hata) üretir.
+    Bir kaynak hata verirse tarama durmaz, hata metni döner ve sıradaki kaynağa geçilir."""
+    for asama, fonksiyon in KAYNAK_FONKSIYONLARI.items():
+        try:
+            yield asama, fonksiyon(kisi), None
+        except Exception as e:
+            yield asama, [], str(e)

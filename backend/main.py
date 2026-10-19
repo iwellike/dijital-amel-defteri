@@ -2,14 +2,14 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from fastapi import Cookie, Depends, FastAPI, HTTPException, Response  # noqa: E402
-from sqlmodel import Session  # noqa: E402
+from fastapi import BackgroundTasks, Cookie, Depends, FastAPI, HTTPException, Response  # noqa: E402
+from sqlmodel import Session, select  # noqa: E402
 
-from backend.db import get_session, init_db  # noqa: E402
-from backend.models import DogrulaIstek, GirisIstek, Kisi, Kullanici, Tarama  # noqa: E402
+from backend.db import engine, get_session, init_db  # noqa: E402
+from backend.models import DogrulaIstek, GirisIstek, Kayit, Kisi, Kullanici, Tarama, TovbeOnerisi  # noqa: E402
 from backend.modules import kimlik  # noqa: E402
 from backend.modules.defter import defter_cikar  # noqa: E402
-from backend.modules.tarayici import tara  # noqa: E402
+from backend.modules.tarayici import tara_ilerlemeli  # noqa: E402
 from backend.modules.tovbe import tovbe_et  # noqa: E402
 
 app = FastAPI(title="Dijital Amel Defteri")
@@ -42,8 +42,56 @@ def gecerli_eposta(oturum: str | None = Cookie(default=None), session: Session =
     return eposta
 
 
-@app.post("/defter")
-def defter(kisi: Kisi, session: Session = Depends(get_session), eposta: str = Depends(gecerli_eposta)):
+def _tarama_calistir(tarama_id: int, kisi: Kisi) -> None:
+    """BackgroundTasks ile çalışır — istek bitmiş olacağından kendi DB oturumunu açar."""
+    with Session(engine, expire_on_commit=False) as session:
+        tarama = session.get(Tarama, tarama_id)
+        tarama.durum = "calisiyor"
+        session.add(tarama)
+        session.commit()
+
+        tum_kayitlar: list[Kayit] = []
+        hatalar: list[str] = []
+        for asama, kayitlar, hata in tara_ilerlemeli(kisi):
+            tarama.asama = asama
+            session.add(tarama)
+            session.commit()
+            if hata:
+                hatalar.append(f"{asama}: {hata}")
+            else:
+                tum_kayitlar += kayitlar
+
+        try:
+            sonuc = defter_cikar(tum_kayitlar, kisi.ad_soyad)
+            for kayit in sonuc["kayitlar"]:
+                kayit.tarama_id = tarama.id
+                session.add(kayit)
+            session.commit()
+
+            oneriler = tovbe_et(sonuc["kayitlar"])
+            for oneri in oneriler:
+                session.add(oneri)
+            session.commit()
+
+            tarama.risk_skoru = sonuc["risk_skoru"]
+            tarama.durum = "bitti"
+        except Exception as e:
+            hatalar.append(f"analiz: {e}")
+            tarama.durum = "hata"
+
+        tarama.asama = None
+        tarama.hatalar = hatalar
+        session.add(tarama)
+        session.commit()
+
+
+@app.post("/tarama")
+def tarama_baslat(
+    kisi: Kisi,
+    arka_plan: BackgroundTasks,
+    session: Session = Depends(get_session),
+    eposta: str = Depends(gecerli_eposta),
+):
     if kisi.eposta != eposta:
         raise HTTPException(403, "sadece dogruladigin kendi epostan icin tarama yapabilirsin")
 
@@ -51,30 +99,38 @@ def defter(kisi: Kisi, session: Session = Depends(get_session), eposta: str = De
     session.add(kullanici)
     session.commit()
 
-    tarama = Tarama(kullanici_id=kullanici.id, durum="calisiyor")
+    tarama = Tarama(kullanici_id=kullanici.id, durum="bekliyor")
     session.add(tarama)
     session.commit()
 
-    try:
-        sonuc = defter_cikar(tara(kisi), kisi.ad_soyad)
-        for kayit in sonuc["kayitlar"]:
-            kayit.tarama_id = tarama.id
-            session.add(kayit)
-        session.commit()
+    arka_plan.add_task(_tarama_calistir, tarama.id, kisi)
+    return {"tarama_id": tarama.id, "durum": tarama.durum}
 
-        oneriler = tovbe_et(sonuc["kayitlar"])
-        for oneri in oneriler:
-            session.add(oneri)
-        session.commit()
-    except Exception:
-        tarama.durum = "hata"
-        session.add(tarama)
-        session.commit()
-        raise
 
-    tarama.durum = "bitti"
-    tarama.risk_skoru = sonuc["risk_skoru"]
-    session.add(tarama)
-    session.commit()
+@app.get("/tarama/{tarama_id}")
+def tarama_durumu(tarama_id: int, session: Session = Depends(get_session), eposta: str = Depends(gecerli_eposta)):
+    tarama = session.get(Tarama, tarama_id)
+    if tarama is None:
+        raise HTTPException(404, "tarama bulunamadi")
 
-    return {"tarama_id": tarama.id, "kayitlar": sonuc["kayitlar"], "risk_skoru": sonuc["risk_skoru"], "tovbe": oneriler}
+    kullanici = session.get(Kullanici, tarama.kullanici_id)
+    if kullanici is None or kullanici.eposta != eposta:
+        raise HTTPException(403, "bu tarama sana ait degil")
+
+    kayitlar = session.exec(select(Kayit).where(Kayit.tarama_id == tarama_id)).all()
+    kayit_idleri = [k.id for k in kayitlar]
+    oneriler = (
+        session.exec(select(TovbeOnerisi).where(TovbeOnerisi.kayit_id.in_(kayit_idleri))).all()
+        if kayit_idleri
+        else []
+    )
+
+    return {
+        "tarama_id": tarama.id,
+        "durum": tarama.durum,
+        "asama": tarama.asama,
+        "hatalar": tarama.hatalar,
+        "risk_skoru": tarama.risk_skoru,
+        "kayitlar": kayitlar,
+        "tovbe": oneriler,
+    }

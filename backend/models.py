@@ -45,6 +45,10 @@ class Tarama(SQLModel, table=True):
     tarih: datetime = Field(default_factory=_simdi)
     # durum: bekliyor | calisiyor | bitti | hata
     durum: str = "bekliyor"
+    # asama: su an taranan kaynak (web | haber | sosyal | sizinti | llm), bittiğinde None
+    asama: Optional[str] = None
+    # kaynak başına hata mesajları ("web: ConnectionError: ..." gibi) — tarama durmaz, kaydedilir
+    hatalar: list[str] = Field(default_factory=list, sa_column=sa.Column(sa.JSON))
     risk_skoru: Optional[int] = None
 
 
