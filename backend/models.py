@@ -31,6 +31,12 @@ class DogrulaIstek(BaseModel):
     kod: str
 
 
+class TovbeDurumIstek(BaseModel):
+    """PATCH /tovbe/{id} girdisi — tablo değil."""
+
+    durum: str
+
+
 class Kullanici(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     eposta: Optional[str] = None

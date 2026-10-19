@@ -3,10 +3,20 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from fastapi import BackgroundTasks, Cookie, Depends, FastAPI, HTTPException, Response  # noqa: E402
+from fastapi.staticfiles import StaticFiles  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
 from backend.db import engine, get_session, init_db  # noqa: E402
-from backend.models import DogrulaIstek, GirisIstek, Kayit, Kisi, Kullanici, Tarama, TovbeOnerisi  # noqa: E402
+from backend.models import (  # noqa: E402
+    DogrulaIstek,
+    GirisIstek,
+    Kayit,
+    Kisi,
+    Kullanici,
+    Tarama,
+    TovbeDurumIstek,
+    TovbeOnerisi,
+)
 from backend.modules import kimlik  # noqa: E402
 from backend.modules.defter import defter_cikar  # noqa: E402
 from backend.modules.tarayici import tara_ilerlemeli  # noqa: E402
@@ -40,6 +50,11 @@ def gecerli_eposta(oturum: str | None = Cookie(default=None), session: Session =
     if eposta is None:
         raise HTTPException(401, "giris yapilmamis veya oturum gecersiz")
     return eposta
+
+
+@app.get("/ben")
+def ben(eposta: str = Depends(gecerli_eposta)):
+    return {"eposta": eposta}
 
 
 def _tarama_calistir(tarama_id: int, kisi: Kisi) -> None:
@@ -95,7 +110,12 @@ def tarama_baslat(
     if kisi.eposta != eposta:
         raise HTTPException(403, "sadece dogruladigin kendi epostan icin tarama yapabilirsin")
 
-    kullanici = Kullanici(eposta=kisi.eposta, ad_soyad=kisi.ad_soyad, kullanici_adlari=kisi.kullanici_adlari)
+    kullanici = session.exec(select(Kullanici).where(Kullanici.eposta == eposta)).first()
+    if kullanici is None:
+        kullanici = Kullanici(eposta=kisi.eposta, ad_soyad=kisi.ad_soyad, kullanici_adlari=kisi.kullanici_adlari)
+    else:
+        kullanici.ad_soyad = kisi.ad_soyad
+        kullanici.kullanici_adlari = kisi.kullanici_adlari
     session.add(kullanici)
     session.commit()
 
@@ -134,3 +154,53 @@ def tarama_durumu(tarama_id: int, session: Session = Depends(get_session), epost
         "kayitlar": kayitlar,
         "tovbe": oneriler,
     }
+
+
+@app.get("/tarama")
+def tarama_listesi(session: Session = Depends(get_session), eposta: str = Depends(gecerli_eposta)):
+    kullanici = session.exec(select(Kullanici).where(Kullanici.eposta == eposta)).first()
+    if kullanici is None:
+        return []
+
+    taramalar = session.exec(
+        select(Tarama).where(Tarama.kullanici_id == kullanici.id).order_by(Tarama.tarih.desc())
+    ).all()
+    return [
+        {
+            "tarama_id": t.id,
+            "tarih": t.tarih,
+            "durum": t.durum,
+            "risk_skoru": t.risk_skoru,
+            "kayit_sayisi": len(session.exec(select(Kayit).where(Kayit.tarama_id == t.id)).all()),
+        }
+        for t in taramalar
+    ]
+
+
+@app.patch("/tovbe/{oneri_id}")
+def tovbe_durum_guncelle(
+    oneri_id: int,
+    istek: TovbeDurumIstek,
+    session: Session = Depends(get_session),
+    eposta: str = Depends(gecerli_eposta),
+):
+    if istek.durum not in ("yapilacak", "yapildi", "yoksay"):
+        raise HTTPException(400, "gecersiz durum")
+
+    oneri = session.get(TovbeOnerisi, oneri_id)
+    if oneri is None:
+        raise HTTPException(404, "oneri bulunamadi")
+
+    kayit = session.get(Kayit, oneri.kayit_id)
+    tarama = session.get(Tarama, kayit.tarama_id) if kayit else None
+    kullanici = session.get(Kullanici, tarama.kullanici_id) if tarama else None
+    if kullanici is None or kullanici.eposta != eposta:
+        raise HTTPException(403, "bu oneri sana ait degil")
+
+    oneri.durum = istek.durum
+    session.add(oneri)
+    session.commit()
+    return {"id": oneri.id, "durum": oneri.durum}
+
+
+app.mount("/", StaticFiles(directory="frontend", html=True), name="frontend")
