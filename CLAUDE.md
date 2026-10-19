@@ -1,0 +1,78 @@
+# Dijital Amel Defteri — Proje Bağlamı
+
+Bu dosya Claude Code için proje bağlamıdır. Her oturumun başında oku.
+
+## Proje kimdir, ne içindir
+- Geliştirici: Melike Tıkır — Yazılım Mühendisliği öğrencisi, Samsun Üniversitesi.
+- Tür: Bitirme projesi.
+- Konuyu öneren ve onaylayan: Nurettin Şenyer (Ekim 2026).
+
+## Fikir (hocanın anlattığı şekliyle)
+"Amel defteri" metaforu: insanın yaptıklarının kaydı. Dijital karşılığı **dijital ayak izi**.
+1. **Dijital ayak izi** — İnternette bir kişi hakkında kaydedilmiş her şey (haberler, sosyal medya, arama sonuçları, yapay zekâ modellerinin o kişi hakkında "bildikleri").
+2. **Amel defteri** — Bu izleri toplayıp kişinin önüne bir defter olarak koymak.
+3. **Dijital tövbe** — "Hakkımda yanlış bilinenler var, temizle." Yanlış/olumsuz içeriği tespit edip temizleme yolları önermek. Hocanın ifadesiyle anti-SEO'nun yapay zekâlı versiyonu.
+4. **Ölçek** — Bireyden topluma: "Türk toplumunun amel defteri". Örn. LLM'lerin İngilizce veri yüzünden Türkleri yanlış temsil etmesi (Türkleri Arap sanması gibi).
+
+## Mimari (pipeline)
+```
+Tara (Modül 1) → Defteri çıkar (Modül 2) → Tövbe (Modül 3)
+                                   └→ Faz 2: Toplum düzeyi LLM benchmark + unlearning
+```
+
+### Modül 1 — Ayak İzi Tarayıcı (`backend/modules/tarayici.py`)
+Girdi: ad soyad, kullanıcı adları, e-posta (kullanıcının KENDİ bilgileri).
+Kaynaklar:
+- Web/haber araması (arama API'si — sağlayıcı seçilecek)
+- Açık sosyal medya profilleri (Melike'nin Playwright/Apify deneyimi var)
+- E-posta veri sızıntısı kontrolü (Have I Been Pwned — API erişim şartları DOĞRULANACAK)
+- LLM sorgulama: birkaç modele "X kimdir?" sorup cevapları kaydetmek (projeyi farklı kılan kısım)
+Çıktı: `Kayit` listesi (bkz. `backend/models.py`).
+
+### Modül 2 — Amel Defteri Analizi (`backend/modules/defter.py`)
+Her kayıt LLM ile etiketlenir:
+- duygu: olumlu / olumsuz / nötr
+- doğruluk: doğru / yanlış / şüpheli (kaynaklar arası tutarlılık)
+- risk: kişisel veri ifşası / itibar / eski içerik / yok
+Çıktı: zaman çizelgesi + genel risk skoru.
+
+### Modül 3 — Dijital Tövbe (`backend/modules/tovbe.py`)
+Sorunlu her kayıt için aksiyon önerisi + taslak metin:
+- site sahibine kaldırma talebi
+- arama motoru kaldırma formu / KVKK başvurusu taslağı (Türkiye'de "unutulma hakkı"nın hukuki dayanağı rapora yazılmadan önce kaynaktan DOĞRULANACAK)
+- anti-SEO: doğru içerik üretme önerileri
+- gizlilik ayarı önerileri
+
+### Faz 2 — Toplumun Amel Defteri (deney bölümü)
+- LLM'lere Türkler/Türkiye hakkında çok dilli sistematik sorular → yanlış/önyargı ölçen benchmark
+- Küçük açık kaynak bir modelde unlearning / düzeltme denemesi (model düzeyinde "tövbe")
+
+## Kapsam (MVP)
+- Modül 1 + 2: tam
+- Modül 3: temel
+- Faz 2: deney bölümü
+- AÇIK KARAR: Bireysel araç mı, toplum/LLM katmanı mı öne çıkacak — henüz karar verilmedi.
+
+## Etik (zorunlu)
+Araç başkasını fişlemek için kullanılmamalı. Arama yalnızca kullanıcının **kendisi** hakkında yapılır; sahiplik doğrulaması (e-posta doğrulama, hesap bağlama vb.) gerekli. Raporda açıkça yer almalı.
+
+## Teknoloji
+- Backend: Python 3.11+, FastAPI
+- Tarama: Playwright / Apify
+- Analiz: `backend/llm.py` → `sor()`; sağlayıcı `.env`'deki `LLM_SAGLAYICI` ile seçilir (ollama | gemini | claude). Geliştirme ücretsiz: Ollama (yerel) veya Gemini Flash ücretsiz katmanı.
+- Web arama: Tavily (ayda 1.000 ücretsiz kredi)
+- DİKKAT: Gemini ücretsiz katmanında gönderilen veri Google tarafından ürün geliştirmede kullanılır → testlerde gerçek kişi verisi değil, Melike'nin kendi verisi veya uydurma örnekler kullanılır.
+- Arayüz: demo için Streamlit; ileride Flutter olabilir
+
+## Çalışma kuralları
+- Kod sade ve minimal olsun; gereksiz soyutlama yok.
+- Rapor/araştırma için yalnızca kaynağı doğrulanmış bilgi yaz; doğrulanmamış noktaları "DOĞRULANACAK" diye işaretle.
+- API anahtarları sadece `.env`'de; asla commit edilmez.
+- Değişken/fonksiyon isimleri İngilizce veya Türkçe olabilir ama bir dosya içinde tutarlı olmalı.
+
+## Çalıştırma
+```
+pip install -r requirements.txt
+cp .env.example .env
+uvicorn backend.main:app --reload
+```

@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+pydantic>=2
+sqlmodel
+python-dotenv
+httpx
+google-genai
+anthropic
+tavily-python

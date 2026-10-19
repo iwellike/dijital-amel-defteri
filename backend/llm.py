@@ -1,0 +1,64 @@
+"""Tek giriş noktası: sor(). Sağlayıcı .env'deki LLM_SAGLAYICI ile seçilir.
+
+ollama  -> yerel, ücretsiz, veri bilgisayardan çıkmaz
+gemini  -> ücretsiz katman var (Flash / Flash-Lite); ücretsiz katmanda veriler
+           Google tarafından ürün geliştirmede kullanılır -> gerçek kişi verisi gönderme
+claude  -> ücretli
+"""
+import json
+import os
+
+import httpx
+
+VARSAYILAN_MODEL = {
+    "ollama": "qwen2.5:7b",
+    "gemini": "gemini-3.5-flash-lite",
+    "claude": "claude-sonnet-5-5",
+}
+
+
+def _ollama(prompt: str, model: str) -> str:
+    url = os.getenv("OLLAMA_URL", "http://localhost:11434") + "/api/chat"
+    r = httpx.post(url, timeout=300, json={
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "stream": False,
+    })
+    r.raise_for_status()
+    return r.json()["message"]["content"]
+
+
+def _gemini(prompt: str, model: str) -> str:
+    from google import genai  # GEMINI_API_KEY .env'den okunur
+    # client referansı tutulmazsa generate_content bitmeden GC'ye gidip
+    # bağlantıyı kapatıyor ("client has been closed" hatası)
+    client = genai.Client()
+    return client.models.generate_content(model=model, contents=prompt).text
+
+
+def _claude(prompt: str, model: str) -> str:
+    from anthropic import Anthropic  # ANTHROPIC_API_KEY .env'den okunur
+    cevap = Anthropic().messages.create(
+        model=model, max_tokens=1024,
+        messages=[{"role": "user", "content": prompt}],
+    )
+    return cevap.content[0].text
+
+
+SAGLAYICILAR = {"ollama": _ollama, "gemini": _gemini, "claude": _claude}
+
+
+def sor(prompt: str, saglayici: str | None = None) -> str:
+    """saglayici verilmezse .env'deki LLM_SAGLAYICI kullanılır."""
+    if saglayici is None:
+        saglayici = os.getenv("LLM_SAGLAYICI", "ollama")
+        model = os.getenv("LLM_MODEL") or VARSAYILAN_MODEL[saglayici]
+    else:
+        model = VARSAYILAN_MODEL[saglayici]
+    return SAGLAYICILAR[saglayici](prompt, model)
+
+
+def sor_json(prompt: str) -> dict:
+    metin = sor(prompt + "\n\nSadece geçerli JSON döndür, başka bir şey yazma.")
+    metin = metin.strip().removeprefix("```json").removeprefix("```").removesuffix("```")
+    return json.loads(metin)
