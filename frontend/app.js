@@ -250,18 +250,23 @@ async function renderDefterim(id) {
     ${t.tovbe && t.tovbe.length ? `<a class="btn" href="#/tovbe/${t.tarama_id}" style="display:inline-block;margin-top:1.5rem;">Tövbe önerilerini gör (${t.tovbe.length})</a>` : ''}
   `;
 
+  function guvenliHref(url) {
+    return /^https?:\/\//i.test(url || '') ? escapeHtml(url) : null;
+  }
+
   function kayitHtml(k) {
-    const baslik = k.url ? `<a href="${escapeHtml(k.url)}" target="_blank" rel="noopener">${escapeHtml(k.baslik)}</a>` : escapeHtml(k.baslik);
+    const href = guvenliHref(k.url);
+    const baslik = href ? `<a href="${href}" target="_blank" rel="noopener">${escapeHtml(k.baslik)}</a>` : escapeHtml(k.baslik);
     const icerik = (k.icerik || '').slice(0, 220);
     return `
       <div class="entry">
-        <div class="top"><span class="title">${baslik}</span><span class="date mono">${k.tarih || ''}</span></div>
-        <span class="src">${KAYNAK_ETIKET[k.kaynak] || k.kaynak}</span>
+        <div class="top"><span class="title">${baslik}</span><span class="date mono">${escapeHtml(k.tarih)}</span></div>
+        <span class="src">${escapeHtml(KAYNAK_ETIKET[k.kaynak] || k.kaynak)}</span>
         <p class="excerpt">${escapeHtml(icerik)}${(k.icerik || '').length > 220 ? '…' : ''}</p>
         <div class="tags">
-          ${k.duygu ? `<span class="tag ${k.duygu === 'olumsuz' ? 'bad' : k.duygu === 'notr' ? 'warn' : 'good'}">${DUYGU_ETIKET[k.duygu] || k.duygu}</span>` : ''}
-          ${k.dogruluk ? `<span class="tag ${k.dogruluk === 'yanlis' ? 'bad' : k.dogruluk === 'supheli' ? 'warn' : 'good'}">${DOGRULUK_ETIKET[k.dogruluk] || k.dogruluk}</span>` : ''}
-          ${k.risk ? `<span class="tag ${k.risk === 'yok' ? 'good' : k.risk === 'eski_icerik' ? 'warn' : 'bad'}">${RISK_ETIKET[k.risk] || k.risk}</span>` : ''}
+          ${k.duygu ? `<span class="tag ${k.duygu === 'olumsuz' ? 'bad' : k.duygu === 'notr' ? 'warn' : 'good'}">${escapeHtml(DUYGU_ETIKET[k.duygu] || k.duygu)}</span>` : ''}
+          ${k.dogruluk ? `<span class="tag ${k.dogruluk === 'yanlis' ? 'bad' : k.dogruluk === 'supheli' ? 'warn' : 'good'}">${escapeHtml(DOGRULUK_ETIKET[k.dogruluk] || k.dogruluk)}</span>` : ''}
+          ${k.risk ? `<span class="tag ${k.risk === 'yok' ? 'good' : k.risk === 'eski_icerik' ? 'warn' : 'bad'}">${escapeHtml(RISK_ETIKET[k.risk] || k.risk)}</span>` : ''}
         </div>
       </div>`;
   }
@@ -320,7 +325,7 @@ async function renderTovbe(id) {
     return `
       <div class="oneri ${o.durum !== 'yapilacak' ? 'done' : ''}" data-id="${o.id}">
         <div class="head">
-          <span class="aksiyon">${AKSIYON_ETIKET[o.aksiyon] || o.aksiyon}</span>
+          <span class="aksiyon">${escapeHtml(AKSIYON_ETIKET[o.aksiyon] || o.aksiyon)}</span>
           <span class="ref">${k ? escapeHtml(k.baslik) : ''}</span>
         </div>
         <textarea readonly>${escapeHtml(o.taslak)}</textarea>
@@ -382,7 +387,7 @@ async function renderGecmis() {
     <label class="scan-row">
       <input type="checkbox" value="${s.tarama_id}">
       <span class="date mono">${new Date(s.tarih).toLocaleDateString('tr-TR')}</span>
-      <span class="durum">${s.durum}</span>
+      <span class="durum">${escapeHtml(s.durum)}</span>
       <span class="risk">${s.risk_skoru ?? '—'}</span>
     </label>
   `).join('');
