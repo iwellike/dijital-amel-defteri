@@ -18,6 +18,19 @@ class Kisi(BaseModel):
     eposta: Optional[str] = None
 
 
+class GirisIstek(BaseModel):
+    """POST /giris girdisi — tablo değil."""
+
+    eposta: str
+
+
+class DogrulaIstek(BaseModel):
+    """POST /dogrula girdisi — tablo değil."""
+
+    eposta: str
+    kod: str
+
+
 class Kullanici(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     eposta: Optional[str] = None
@@ -51,6 +64,25 @@ class Kayit(SQLModel, table=True):
     dogruluk: Optional[str] = None
     # risk: veri_ifsasi | itibar | eski_icerik | yok
     risk: Optional[str] = None
+
+
+class DogrulamaKodu(SQLModel, table=True):
+    """E-posta doğrulama kodu — eposta başına tek aktif satır."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    eposta: str = Field(index=True)
+    kod_hash: str
+    son_gecerlilik: datetime
+    deneme_sayisi: int = 0
+
+
+class Oturum(SQLModel, table=True):
+    """Doğrulanmış e-posta için oturum token'ı (HttpOnly cookie değeri)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    token: str = Field(index=True, unique=True)
+    eposta: str = Field(index=True)
+    son_gecerlilik: datetime
 
 
 class TovbeOnerisi(SQLModel, table=True):

@@ -2,11 +2,12 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from fastapi import Depends, FastAPI  # noqa: E402
+from fastapi import Cookie, Depends, FastAPI, HTTPException, Response  # noqa: E402
 from sqlmodel import Session  # noqa: E402
 
 from backend.db import get_session, init_db  # noqa: E402
-from backend.models import Kisi, Kullanici, Tarama  # noqa: E402
+from backend.models import DogrulaIstek, GirisIstek, Kisi, Kullanici, Tarama  # noqa: E402
+from backend.modules import kimlik  # noqa: E402
 from backend.modules.defter import defter_cikar  # noqa: E402
 from backend.modules.tarayici import tara  # noqa: E402
 from backend.modules.tovbe import tovbe_et  # noqa: E402
@@ -15,9 +16,37 @@ app = FastAPI(title="Dijital Amel Defteri")
 init_db()
 
 
+@app.post("/giris")
+def giris(istek: GirisIstek, session: Session = Depends(get_session)):
+    kimlik.giris_baslat(istek.eposta, session)
+    return {"detay": "kod gonderildi"}
+
+
+@app.post("/dogrula")
+def dogrula(istek: DogrulaIstek, yanit: Response, session: Session = Depends(get_session)):
+    try:
+        token = kimlik.kod_dogrula(istek.eposta, istek.kod, session)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    yanit.set_cookie(
+        "oturum", token, httponly=True, samesite="lax",
+        max_age=int(kimlik.OTURUM_GECERLILIK.total_seconds()),
+    )
+    return {"detay": "dogrulandi"}
+
+
+def gecerli_eposta(oturum: str | None = Cookie(default=None), session: Session = Depends(get_session)) -> str:
+    eposta = kimlik.oturum_eposta(oturum, session) if oturum else None
+    if eposta is None:
+        raise HTTPException(401, "giris yapilmamis veya oturum gecersiz")
+    return eposta
+
+
 @app.post("/defter")
-def defter(kisi: Kisi, session: Session = Depends(get_session)):
-    # TODO: sahiplik doğrulaması (etik şartı) — e-posta doğrulama eklenecek
+def defter(kisi: Kisi, session: Session = Depends(get_session), eposta: str = Depends(gecerli_eposta)):
+    if kisi.eposta != eposta:
+        raise HTTPException(403, "sadece dogruladigin kendi epostan icin tarama yapabilirsin")
+
     kullanici = Kullanici(eposta=kisi.eposta, ad_soyad=kisi.ad_soyad, kullanici_adlari=kisi.kullanici_adlari)
     session.add(kullanici)
     session.commit()
