@@ -27,7 +27,14 @@ init_db()
 
 
 @app.post("/giris")
-def giris(istek: GirisIstek, session: Session = Depends(get_session)):
+def giris(istek: GirisIstek, yanit: Response, session: Session = Depends(get_session)):
+    token = kimlik.admin_oturum_ac(istek.eposta, session)
+    if token:
+        yanit.set_cookie(
+            "oturum", token, httponly=True, samesite="lax",
+            max_age=int(kimlik.OTURUM_GECERLILIK.total_seconds()),
+        )
+        return {"detay": "dogrulandi"}
     try:
         kimlik.giris_baslat(istek.eposta, session)
     except ValueError as e:
@@ -88,7 +95,7 @@ def _tarama_calistir(tarama_id: int, kisi: Kisi) -> None:
                 tum_kayitlar += kayitlar
 
         try:
-            sonuc = defter_cikar(tum_kayitlar, kisi.ad_soyad)
+            sonuc = defter_cikar(tum_kayitlar, kisi.ad_soyad, kisi.ek_bilgi)
             for kayit in sonuc["kayitlar"]:
                 kayit.tarama_id = tarama.id
                 session.add(kayit)

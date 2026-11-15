@@ -158,6 +158,8 @@ button { font-family: inherit; }
   font-size: .64rem; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-faint);
 }
 .entry .excerpt { font-size: .87rem; color: var(--ink-soft); }
+.entry .warn-note { font-size: .78rem; color: var(--warn); margin: 0; }
+.entry .gerekce { font-size: .78rem; color: var(--ink-faint); font-style: italic; margin: 0; }
 .tags { display: flex; gap: .4rem; margin-top: .1rem; flex-wrap: wrap; }
 .tag { font-size: .68rem; padding: .14rem .45rem; border-radius: 2px; }
 .tag.good { color: var(--good); border: 1px solid currentColor; }

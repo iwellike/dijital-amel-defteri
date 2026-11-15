@@ -27,6 +27,28 @@ def test_dogrulama_akisi(client, sent_codes):
     assert r.status_code == 401
 
 
+def test_admin_eposta_otp_atlar(client, sent_codes, monkeypatch):
+    monkeypatch.setenv("ADMIN_EPOSTA", "admin@test.com")
+
+    r = client.post("/giris", json={"eposta": "admin@test.com"})
+    assert r.status_code == 200
+    assert r.json()["detay"] == "dogrulandi"
+    assert "oturum" in r.cookies
+    assert "admin@test.com" not in sent_codes  # kod hic gonderilmedi
+
+    r = client.get("/ben")
+    assert r.status_code == 200
+    assert r.json()["eposta"] == "admin@test.com"
+
+
+def test_admin_olmayan_eposta_normal_otp_akisindan_gecer(client, sent_codes, monkeypatch):
+    monkeypatch.setenv("ADMIN_EPOSTA", "admin@test.com")
+
+    r = client.post("/giris", json={"eposta": "alice@test.com"})
+    assert r.json()["detay"] == "kod gonderildi"
+    assert "alice@test.com" in sent_codes
+
+
 def test_5_yanlis_denemede_kod_iptal_olur(client, sent_codes):
     client.post("/giris", json={"eposta": "deneme@test.com"})
     gercek_kod = sent_codes["deneme@test.com"]

@@ -61,4 +61,9 @@ def sor(prompt: str, saglayici: str | None = None) -> str:
 def sor_json(prompt: str) -> dict:
     metin = sor(prompt + "\n\nSadece geçerli JSON döndür, başka bir şey yazma.")
     metin = metin.strip().removeprefix("```json").removeprefix("```").removesuffix("```")
-    return json.loads(metin)
+    veri = json.loads(metin)
+    if isinstance(veri, list) and len(veri) == 1:
+        veri = veri[0]  # bazi modeller tek nesneyi de liste icinde donduruyor
+    if not isinstance(veri, dict):
+        raise ValueError(f"LLM nesne yerine {type(veri).__name__} dondurdu")
+    return veri

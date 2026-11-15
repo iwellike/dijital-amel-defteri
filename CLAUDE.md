@@ -61,8 +61,16 @@ Araç başkasını fişlemek için kullanılmamalı. Arama yalnızca kullanıcı
 - Tarama: Playwright / Apify
 - Analiz: `backend/llm.py` → `sor()`; sağlayıcı `.env`'deki `LLM_SAGLAYICI` ile seçilir (ollama | gemini | claude). Geliştirme ücretsiz: Ollama (yerel) veya Gemini Flash ücretsiz katmanı.
 - Web arama: Tavily (ayda 1.000 ücretsiz kredi)
+- Sosyal medya keşfi (kullanıcı adı verilmeden): Google Custom Search API (`GOOGLE_API_KEY`+`GOOGLE_CSE_ID`, günde 100 ücretsiz sorgu, gece yarısı Pasifik saatiyle sıfırlanır) + yedek olarak Tavily.
 - DİKKAT: Gemini ücretsiz katmanında gönderilen veri Google tarafından ürün geliştirmede kullanılır → testlerde gerçek kişi verisi değil, Melike'nin kendi verisi veya uydurma örnekler kullanılır.
 - Arayüz: demo için Streamlit; ileride Flutter olabilir
+
+### Ücretsiz kota kullanımı (tek tarama başına)
+- Tavily: 3 kredi (web + haber + sosyal-yedek) → ayda ~333 tarama ücretsiz sınırda.
+- Google Custom Search: 1 sorgu (sosyal keşif) → günde ~100 tarama ücretsiz sınırda; `GOOGLE_API_KEY`/`GOOGLE_CSE_ID` boşsa hiç çağrılmaz, hata vermez.
+- Gemini: 1 çağrı (`llm_sorgula` - "X kimdir?" sorgusu); günlük ücretsiz limit modele göre değişir, Google AI Studio panelinden kontrol edilmeli.
+- Ollama (etiketleme + tövbe taslağı, varsayılan `LLM_SAGLAYICI`): yerel, ücretsiz, limitsiz.
+- Hiçbir anahtar faturalandırmalı (billing açık) Google Cloud hesabına bağlı değilse, kota aşımı sadece hata/atlama ile sonuçlanır - otomatik ücretlendirme olmaz.
 
 ## Çalışma kuralları
 - Kod sade ve minimal olsun; gereksiz soyutlama yok.

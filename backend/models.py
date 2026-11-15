@@ -16,6 +16,8 @@ class Kisi(BaseModel):
     ad_soyad: str
     kullanici_adlari: list[str] = []
     eposta: Optional[str] = None
+    # Ayni isimli baska kisilerle karismamasi icin: sehir/meslek/isveren gibi ayirt edici bilgi
+    ek_bilgi: Optional[str] = None
 
 
 class GirisIstek(BaseModel):
@@ -74,6 +76,14 @@ class Kayit(SQLModel, table=True):
     dogruluk: Optional[str] = None
     # risk: veri_ifsasi | itibar | eski_icerik | yok
     risk: Optional[str] = None
+    # True: arama/tahmin sonucu (farkli kisiye ait olabilir) - kullanicinin verdigi
+    # kesin bir kimlik bilgisiyle (gercek kullanici adi) dogrudan bulunmadi
+    supheli: bool = False
+    # eslesme: bu kayit gercekten kisiye mi ait yoksa ayni/benzer isimli baska biri mi -
+    # "yuksek" | "dusuk" | "belirsiz" (ek_bilgi verilmediyse hep "belirsiz")
+    eslesme: Optional[str] = None
+    # LLM'in duygu/dogruluk/risk/eslesme etiketlerini neden verdigine dair kisa gerekce
+    gerekce: Optional[str] = None
 
 
 class DogrulamaKodu(SQLModel, table=True):

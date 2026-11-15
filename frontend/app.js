@@ -80,7 +80,12 @@ function renderGiris() {
     hata.hidden = true;
     if (!eposta) { hata.textContent = 'E-posta gir.'; hata.hidden = false; return; }
     try {
-      await api('/giris', { method: 'POST', body: { eposta } });
+      const yanit = await api('/giris', { method: 'POST', body: { eposta } });
+      if (yanit.detay === 'dogrulandi') {
+        state.eposta = eposta;
+        location.hash = '#/profil';
+        return;
+      }
       girisEposta = eposta;
       document.getElementById('giris-kime').textContent = `${eposta} adresine bir kod gönderdik.`;
       document.getElementById('giris-adim1').hidden = true;
@@ -123,6 +128,9 @@ function renderProfil() {
       <div class="chipbox" id="profil-chipbox">
         <input id="profil-adlar-input" placeholder="kullanici_adi">
       </div>
+      <div style="height:1.1rem;"></div>
+      <label class="field-label" for="profil-ek-bilgi">Ek bilgi <span style="color:var(--ink-faint);">(isteğe bağlı)</span></label>
+      <input class="field" id="profil-ek-bilgi" placeholder="Aynı isimli başkalarından ayırt etsin: şehir, meslek, okul/işyeri...">
       <button class="btn block" id="profil-basla" style="margin-top:1.4rem;">Taramayı başlat</button>
       <p class="error" id="profil-hata" hidden></p>
     </div>
@@ -157,8 +165,9 @@ function renderProfil() {
     const hata = document.getElementById('profil-hata');
     hata.hidden = true;
     if (!ad_soyad) { hata.textContent = 'Ad soyad gir.'; hata.hidden = false; return; }
+    const ek_bilgi = document.getElementById('profil-ek-bilgi').value.trim() || null;
     try {
-      const r = await api('/tarama', { method: 'POST', body: { ad_soyad, kullanici_adlari: adlar, eposta: state.eposta } });
+      const r = await api('/tarama', { method: 'POST', body: { ad_soyad, kullanici_adlari: adlar, eposta: state.eposta, ek_bilgi } });
       location.hash = `#/ilerleme/${r.tarama_id}`;
     } catch (e) {
       hata.textContent = e.message; hata.hidden = false;
@@ -262,7 +271,9 @@ async function renderDefterim(id) {
       <div class="entry">
         <div class="top"><span class="title">${baslik}</span><span class="date mono">${escapeHtml(k.tarih)}</span></div>
         <span class="src">${escapeHtml(KAYNAK_ETIKET[k.kaynak] || k.kaynak)}</span>
+        ${k.eslesme === 'dusuk' ? `<p class="warn-note">⚠ Muhtemelen başka biri — aynı/benzer isimli başka bir kişiye ait olabilir.</p>` : ''}
         <p class="excerpt">${escapeHtml(icerik)}${(k.icerik || '').length > 220 ? '…' : ''}</p>
+        ${k.gerekce ? `<p class="gerekce">${escapeHtml(k.gerekce)}</p>` : ''}
         <div class="tags">
           ${k.duygu ? `<span class="tag ${k.duygu === 'olumsuz' ? 'bad' : k.duygu === 'notr' ? 'warn' : 'good'}">${escapeHtml(DUYGU_ETIKET[k.duygu] || k.duygu)}</span>` : ''}
           ${k.dogruluk ? `<span class="tag ${k.dogruluk === 'yanlis' ? 'bad' : k.dogruluk === 'supheli' ? 'warn' : 'good'}">${escapeHtml(DOGRULUK_ETIKET[k.dogruluk] || k.dogruluk)}</span>` : ''}

@@ -86,6 +86,17 @@ def kod_dogrula(eposta: str, kod: str, session: Session) -> str:
     return token
 
 
+def admin_oturum_ac(eposta: str, session: Session) -> str | None:
+    """ADMIN_EPOSTA icin OTP adimini atlar, dogrudan oturum acar.
+    ponytail: sadece gelistirme kolayligi icin - production'a tasinirken kaldirilmali/kisitlanmali."""
+    if eposta != os.getenv("ADMIN_EPOSTA"):
+        return None
+    token = secrets.token_urlsafe(32)
+    session.add(Oturum(token=token, eposta=eposta, son_gecerlilik=datetime.now(timezone.utc) + OTURUM_GECERLILIK))
+    session.commit()
+    return token
+
+
 def oturum_eposta(token: str, session: Session) -> str | None:
     oturum = session.exec(select(Oturum).where(Oturum.token == token)).first()
     if oturum is None or oturum.son_gecerlilik < datetime.now(timezone.utc):
