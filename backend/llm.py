@@ -13,7 +13,8 @@ import httpx
 VARSAYILAN_MODEL = {
     "ollama": "qwen2.5:7b",
     "gemini": "gemini-3.5-flash-lite",
-    "claude": "claude-sonnet-5-5",
+    # Haiku: kisa siniflandirma/etiketleme (eslesme karari) icin yeterli, en ucuz model
+    "claude": "claude-haiku-4-5",
 }
 
 
@@ -45,7 +46,9 @@ def _claude(prompt: str, model: str) -> str:
         model=model, max_tokens=1024,
         messages=[{"role": "user", "content": prompt}],
     )
-    return cevap.content[0].text
+    # content[0] her zaman metin degil: bazi modeller varsayilan olarak once bir
+    # "thinking" blogu donduruyor, asil cevap sonraki bir metin blogunda oluyor.
+    return next(b.text for b in cevap.content if b.type == "text")
 
 
 SAGLAYICILAR = {"ollama": _ollama, "gemini": _gemini, "claude": _claude}

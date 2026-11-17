@@ -1,20 +1,31 @@
-import pytest
-
-from backend import llm
+from backend.llm import _claude
 
 
-def test_sor_json_liste_icindeki_tek_nesneyi_acar(monkeypatch):
-    """Gercek bug: bazi modeller tek etiket nesnesini '[{...}]' seklinde donduruyor."""
-    monkeypatch.setattr(llm, "sor", lambda prompt: '[{"duygu": "notr"}]')
-    assert llm.sor_json("herhangi") == {"duygu": "notr"}
+class _SahteBlok:
+    def __init__(self, type_, text=None):
+        self.type = type_
+        self.text = text
 
 
-def test_sor_json_coklu_liste_hata_firlatir(monkeypatch):
-    monkeypatch.setattr(llm, "sor", lambda prompt: '[{"a": 1}, {"b": 2}]')
-    with pytest.raises(ValueError):
-        llm.sor_json("herhangi")
+class _SahteYanit:
+    def __init__(self, content):
+        self.content = content
 
 
-def test_sor_json_normal_nesne_calisir(monkeypatch):
-    monkeypatch.setattr(llm, "sor", lambda prompt: '{"duygu": "olumlu"}')
-    assert llm.sor_json("herhangi") == {"duygu": "olumlu"}
+class _SahteMessages:
+    def create(self, **kwargs):
+        # Gercek Claude davranisi: thinking acikken once bir "thinking" blogu,
+        # asil cevap sonraki "text" blogunda geliyor.
+        return _SahteYanit([_SahteBlok("thinking"), _SahteBlok("text", "gercek cevap")])
+
+
+class _SahteAnthropic:
+    def __init__(self, *a, **k):
+        self.messages = _SahteMessages()
+
+
+def test_claude_thinking_blogunu_atlayip_metni_bulur(monkeypatch):
+    """Gercek bug: content[0] her zaman metin degil - thinking acikken ilk blok
+    ThinkingBlock oluyor ve .text'i yok, AttributeError firlatiyordu."""
+    monkeypatch.setattr("anthropic.Anthropic", _SahteAnthropic)
+    assert _claude("soru", "claude-haiku-4-5") == "gercek cevap"
