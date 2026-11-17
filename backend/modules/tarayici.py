@@ -3,6 +3,7 @@ import concurrent.futures
 import os
 import re
 from collections.abc import Iterator
+from datetime import date
 
 from backend.llm import sor
 from backend.models import Kayit, Kisi
@@ -36,7 +37,8 @@ def _tavily_ara(kisi: Kisi, konu: str, kaynak: str, alan_kisiti: list[str] | Non
     ekstra = {"include_domains": alan_kisiti} if alan_kisiti else {}
     sonuc = client.search(f'"{kisi.ad_soyad}"', topic=konu, max_results=10, **ekstra)
     return [
-        Kayit(kaynak=kaynak, baslik=r["title"], icerik=r["content"], url=r["url"])
+        # supheli=True: sadece ad-soyad eslesmesi, es-isimli baska birine ait olabilir
+        Kayit(kaynak=kaynak, baslik=r["title"], icerik=r["content"], url=r["url"], supheli=True)
         for r in sonuc["results"]
         if _ad_soyad_geciyor_mu(r["title"], kisi.ad_soyad)
     ]
@@ -66,7 +68,7 @@ def _google_ara(kisi: Kisi, alan_kisiti: list[str]) -> list[Kayit]:
     )
     yanit.raise_for_status()
     return [
-        Kayit(kaynak="sosyal", baslik=r["title"], icerik=r.get("snippet", ""), url=r["link"])
+        Kayit(kaynak="sosyal", baslik=r["title"], icerik=r.get("snippet", ""), url=r["link"], supheli=True)
         for r in yanit.json().get("items", [])
         if _ad_soyad_geciyor_mu(r["title"], kisi.ad_soyad)
     ]
@@ -85,11 +87,35 @@ def _kullanici_adi_tahminleri(ad_soyad: str) -> list[str]:
     return [f"{ad}{soyad}", f"{ad}.{soyad}", f"{ad}_{soyad}", f"{ad}-{soyad}", f"{ad[0]}{soyad}", f"{ad}.{soyad[0]}"]
 
 
+def _serper_ara(kisi: Kisi, alan_kisiti: list[str]) -> list[Kayit]:
+    """serper.dev (Google arama proxy'si, kayitta kart istemeden 2500 ucretsiz sorgu) -
+    Google CSE'nin TRY billing on-odemesi yuzunden pasif kaldigi durumlarda yedek/alternatif."""
+    anahtar = os.getenv("SERPER_API_KEY")
+    if not anahtar:
+        return []
+    import httpx
+
+    sorgu = f'"{kisi.ad_soyad}" (' + " OR ".join(f"site:{d}" for d in alan_kisiti) + ")"
+    yanit = httpx.post(
+        "https://google.serper.dev/search",
+        headers={"X-API-KEY": anahtar},
+        json={"q": sorgu, "num": 10},
+        timeout=15,
+    )
+    yanit.raise_for_status()
+    return [
+        Kayit(kaynak="sosyal", baslik=r["title"], icerik=r.get("snippet", ""), url=r["link"], supheli=True)
+        for r in yanit.json().get("organic", [])
+        if _ad_soyad_geciyor_mu(r["title"], kisi.ad_soyad)
+    ]
+
+
 def sosyal_bul(kisi: Kisi) -> list[Kayit]:
     """Kullanici adi verilmeden, sadece ad-soyadla sosyal medya hesabi/bahsi arar.
     Not: ayni isimli farkli kisiler de cikabilir - eslestirme Modul 2'de (ek_bilgi ile) yapilir."""
     return (
         _google_ara(kisi, alan_kisiti=SOSYAL_ARAMA_ALANLARI)
+        + _serper_ara(kisi, alan_kisiti=SOSYAL_ARAMA_ALANLARI)
         + _tavily_ara(kisi, "general", "sosyal", alan_kisiti=SOSYAL_ARAMA_ALANLARI)
     )
 
@@ -124,7 +150,7 @@ _TARAYICI_UA = (
 )
 
 
-def _profil_ara(sayfa, platform: str, kullanici_adi: str) -> Kayit | None:
+def _profil_ara(sayfa, platform: str, kullanici_adi: str, supheli: bool = True) -> Kayit | None:
     """Tek bir herkese açık profil sayfasını kontrol eder; giriş yapmaz."""
     url = PROFIL_URL[platform].format(kullanici_adi=kullanici_adi)
     yanit = sayfa.goto(url, wait_until="domcontentloaded", timeout=15000)
@@ -138,10 +164,10 @@ def _profil_ara(sayfa, platform: str, kullanici_adi: str) -> Kayit | None:
     eleman = sayfa.query_selector(BIO_SECICILER[platform])
     aciklama = (eleman.get_attribute("content") or eleman.inner_text() or "").strip() if eleman else ""
 
-    return _kayit_olustur(platform, kullanici_adi, url, aciklama)
+    return _kayit_olustur(platform, kullanici_adi, url, aciklama, supheli)
 
 
-def _profil_ara_http(platform: str, kullanici_adi: str) -> Kayit | None:
+def _profil_ara_http(platform: str, kullanici_adi: str, supheli: bool = True) -> Kayit | None:
     """X için: Playwright'ın headless tarayıcısı X'in bot korumasına çarpıyor,
     düz bir HTTP isteği çarpmıyor (curl ile doğrulandı) — JS render da gerekmiyor."""
     import httpx
@@ -157,10 +183,10 @@ def _profil_ara_http(platform: str, kullanici_adi: str) -> Kayit | None:
     eslesme = re.search(r'<meta property="og:description" content="([^"]*)"', yanit.text)
     aciklama = (eslesme.group(1) if eslesme else "").strip()
 
-    return _kayit_olustur(platform, kullanici_adi, url, aciklama)
+    return _kayit_olustur(platform, kullanici_adi, url, aciklama, supheli)
 
 
-def _kayit_olustur(platform: str, kullanici_adi: str, url: str, aciklama: str) -> Kayit | None:
+def _kayit_olustur(platform: str, kullanici_adi: str, url: str, aciklama: str, supheli: bool = True) -> Kayit | None:
     if platform in ACIKLAMA_SART and not aciklama:
         return None  # bu platformlarda açıklama yoksa profil de yok demektir
 
@@ -169,10 +195,13 @@ def _kayit_olustur(platform: str, kullanici_adi: str, url: str, aciklama: str) -
         baslik=f"{platform}: @{kullanici_adi}",
         icerik=aciklama or "(profil bulundu, açıklama alınamadı)",
         url=url,
+        # supheli=False: kullanicinin KENDI verdigi kullanici adi/e-posta ile bulundu (kesin).
+        # supheli=True (varsayilan): ad-soyaddan tahmin edilen kullanici adi - baskasina ait olabilir.
+        supheli=supheli,
     )
 
 
-def _playwright_kontrol_grubu(gorevler: list[tuple[str, str]]) -> list[Kayit]:
+def _playwright_kontrol_grubu(gorevler: list[tuple[str, str, bool]]) -> list[Kayit]:
     """instagram/github gorevlerinden bir grubu TEK bir browser'da sirayla kontrol eder.
     sosyal_tara bunu birden fazla thread'de paralel cagirir (her thread kendi browser'ini acar -
     Playwright'in sync API'si thread'ler arasinda paylasilamaz)."""
@@ -185,9 +214,9 @@ def _playwright_kontrol_grubu(gorevler: list[tuple[str, str]]) -> list[Kayit]:
         tarayici = p.chromium.launch()
         baglam = tarayici.new_context(user_agent=_TARAYICI_UA)
         sayfa = baglam.new_page()
-        for platform, kullanici_adi in gorevler:
+        for platform, kullanici_adi, supheli in gorevler:
             try:
-                kayit = _profil_ara(sayfa, platform, kullanici_adi)
+                kayit = _profil_ara(sayfa, platform, kullanici_adi, supheli)
             except Exception as e:  # engellenme / zaman aşımı / ağ sorunu — atla
                 print(f"[sosyal_tara] {platform}/{kullanici_adi} atlandı: {e}")
                 continue
@@ -198,9 +227,9 @@ def _playwright_kontrol_grubu(gorevler: list[tuple[str, str]]) -> list[Kayit]:
     return kayitlar
 
 
-def _x_kontrol(kullanici_adi: str) -> Kayit | None:
+def _x_kontrol(kullanici_adi: str, supheli: bool = True) -> Kayit | None:
     try:
-        return _profil_ara_http("x", kullanici_adi)
+        return _profil_ara_http("x", kullanici_adi, supheli)
     except Exception as e:  # engellenme / zaman aşımı / ağ sorunu — atla
         print(f"[sosyal_tara] x/{kullanici_adi} atlandı: {e}")
         return None
@@ -208,22 +237,27 @@ def _x_kontrol(kullanici_adi: str) -> Kayit | None:
 
 def sosyal_tara(kisi: Kisi) -> list[Kayit]:
     """Instagram/X/GitHub'da herkese açık profil var mı diye bakar: verilen kullanici adlari +
-    ad-soyaddan tahmin edilen olasi kullanici adlari icin. Ayrica sadece ad-soyadla da
+    ad-soyad ve e-posta'dan tahmin edilen olasi kullanici adlari icin. Ayrica sadece ad-soyadla da
     (Google/Tavily) sosyal medya hesabi/bahsi arar. Bir kaynak engellerse onu atlar, digerlerine
     devam eder. Kontroller PARALEL calisir (X httpx ile thread-safe; instagram/github icin
     birkac browser birden acilir) - sirayla yapilsa tarama suresi kullanici adi sayisiyla
-    orantili uzardi."""
-    denenecek_adlar = list(dict.fromkeys(kisi.kullanici_adlari + _kullanici_adi_tahminleri(kisi.ad_soyad)))
+    orantili uzardi.
+    kisi.kullanici_adlari KENDI verdigi icin kesin (supheli=False); e-posta yerel adi ve
+    ad-soyaddan tahmin edilenler sadece olasilik (supheli=True)."""
+    verilen = set(kisi.kullanici_adlari)
+    eposta_adi = kisi.eposta.split("@")[0] if kisi.eposta else None
+    tahmin_havuzu = _kullanici_adi_tahminleri(kisi.ad_soyad) + ([eposta_adi] if eposta_adi else [])
+    denenecek_adlar = list(dict.fromkeys(kisi.kullanici_adlari + tahmin_havuzu))
     kayitlar: list[Kayit] = []
 
     if denenecek_adlar:
-        ig_github_gorevler = [(p, ad) for ad in denenecek_adlar for p in ("instagram", "github")]
+        ig_github_gorevler = [(p, ad, ad not in verilen) for ad in denenecek_adlar for p in ("instagram", "github")]
         PARCA_SAYISI = min(4, len(ig_github_gorevler)) or 1
         parcalar = [ig_github_gorevler[i::PARCA_SAYISI] for i in range(PARCA_SAYISI)]
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=PARCA_SAYISI + len(denenecek_adlar)) as havuz:
             pw_gelecekleri = [havuz.submit(_playwright_kontrol_grubu, parca) for parca in parcalar if parca]
-            x_gelecekleri = [havuz.submit(_x_kontrol, ad) for ad in denenecek_adlar]
+            x_gelecekleri = [havuz.submit(_x_kontrol, ad, ad not in verilen) for ad in denenecek_adlar]
 
             for gelecek in pw_gelecekleri:
                 kayitlar += gelecek.result()
@@ -248,8 +282,34 @@ def sosyal_tara(kisi: Kisi) -> list[Kayit]:
 
 
 def sizinti_kontrol(kisi: Kisi) -> list[Kayit]:
-    # TODO: Have I Been Pwned — API erişim şartları DOĞRULANACAK
-    return []
+    """Have I Been Pwned - e-posta hangi veri sizintilarinda gecmis diye bakar
+    (API anahtari ucretli: haveibeenpwned.com/API/Key). E-posta giris akisinda
+    zaten dogrulandigindan bu kayitlar supheli=False - es-isimli baskasina ait olamaz."""
+    anahtar = os.getenv("HIBP_API_KEY")
+    if not anahtar or not kisi.eposta:
+        return []
+    import httpx
+
+    yanit = httpx.get(
+        f"https://haveibeenpwned.com/api/v3/breachedaccount/{kisi.eposta}",
+        headers={"hibp-api-key": anahtar, "user-agent": "dijital-amel-defteri"},
+        timeout=15,
+    )
+    if yanit.status_code == 404:
+        return []  # sizinti yok — gecerli bir sonuc, hata degil
+    yanit.raise_for_status()
+    return [
+        Kayit(
+            kaynak="sizinti",
+            baslik=f"Veri sızıntısı: {b['Title']}",
+            icerik=re.sub(r"<[^>]+>", "", b.get("Description", "")).strip()
+            or f"{b['Name']} sızıntısında bulundu.",
+            url="https://haveibeenpwned.com/PwnedWebsites",
+            tarih=date.fromisoformat(b["BreachDate"]) if b.get("BreachDate") else None,
+            supheli=False,
+        )
+        for b in yanit.json()
+    ]
 
 
 def llm_sorgula(kisi: Kisi) -> list[Kayit]:
@@ -264,7 +324,8 @@ def llm_sorgula(kisi: Kisi) -> list[Kayit]:
         except Exception as e:  # anahtar yoksa / kota dolduysa diğerlerine devam
             print(f"[llm_sorgula] {s} atlandı: {e}")
             continue
-        kayitlar.append(Kayit(kaynak="llm", baslik=f"{s}: {kisi.ad_soyad} kimdir?", icerik=cevap))
+        # supheli=True: LLM ayni isimli baska birini anlatiyor olabilir
+        kayitlar.append(Kayit(kaynak="llm", baslik=f"{s}: {kisi.ad_soyad} kimdir?", icerik=cevap, supheli=True))
     return kayitlar
 
 

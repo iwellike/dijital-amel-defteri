@@ -4,6 +4,7 @@ from backend.models import Kayit
 
 PROMPT = """Aşağıdaki kayıt "{ad}" adlı kişi hakkında internette bulunan bir izdir.
 Kişiyi aynı/benzer isimli başkalarından ayırt etmek için ek bilgi: {ek_bilgi}
+Bu kayıt {kesinlik}.
 
 Etiketle:
 - duygu: "olumlu" | "olumsuz" | "notr"
@@ -30,7 +31,14 @@ GEREKCE_MAX_UZUNLUK = 240
 
 
 def etiketle(kayit: Kayit, ad: str, ek_bilgi: str | None = None) -> Kayit:
-    etiket = sor_json(PROMPT.format(ad=ad, ek_bilgi=ek_bilgi or "(verilmedi)", icerik=kayit.icerik))
+    kesinlik = (
+        "kullanıcının kendi doğruladığı kullanıcı adı/e-posta ile doğrudan bulundu (yüksek güven)"
+        if not kayit.supheli
+        else "yalnızca ad-soyad temelli arama/tahminle bulundu (başka bir kişiye ait olabilir, düşük güven)"
+    )
+    etiket = sor_json(
+        PROMPT.format(ad=ad, ek_bilgi=ek_bilgi or "(verilmedi)", kesinlik=kesinlik, icerik=kayit.icerik)
+    )
     for alan, gecerli in GECERLI_DEGERLER.items():
         deger = etiket.get(alan)
         if deger in gecerli:

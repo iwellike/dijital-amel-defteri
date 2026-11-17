@@ -25,7 +25,7 @@ Girdi: ad soyad, kullanıcı adları, e-posta (kullanıcının KENDİ bilgileri)
 Kaynaklar:
 - Web/haber araması (arama API'si — sağlayıcı seçilecek)
 - Açık sosyal medya profilleri (Melike'nin Playwright/Apify deneyimi var)
-- E-posta veri sızıntısı kontrolü (Have I Been Pwned — API erişim şartları DOĞRULANACAK)
+- E-posta veri sızıntısı kontrolü (Have I Been Pwned — uygulandı, `HIBP_API_KEY` gerektirir, ücretli; anahtar yoksa atlanır)
 - LLM sorgulama: birkaç modele "X kimdir?" sorup cevapları kaydetmek (projeyi farklı kılan kısım)
 Çıktı: `Kayit` listesi (bkz. `backend/models.py`).
 

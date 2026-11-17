@@ -101,3 +101,91 @@ def test_google_anahtari_yoksa_bos_doner(monkeypatch):
     monkeypatch.delenv("GOOGLE_CSE_ID", raising=False)
     kisi = Kisi(ad_soyad="Melike Tıkır")
     assert tarayici._google_ara(kisi, alan_kisiti=["instagram.com"]) == []
+
+
+def test_serper_arama_alakasiz_kisileri_eler(monkeypatch):
+    monkeypatch.setenv("SERPER_API_KEY", "sahte")
+    veri = {"organic": [
+        {"title": "Melike Tıkır (@meliketikir) • Instagram", "snippet": "profil", "link": "https://instagram.com/meliketikir"},
+        {"title": "Melike Aksu Çağlar", "snippet": "baska biri", "link": "https://instagram.com/baskasi"},
+    ]}
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: _SahteGoogleYanit(veri))
+    kisi = Kisi(ad_soyad="Melike Tıkır")
+    kayitlar = tarayici._serper_ara(kisi, alan_kisiti=["instagram.com"])
+    assert len(kayitlar) == 1
+    assert kayitlar[0].url == "https://instagram.com/meliketikir"
+
+
+def test_serper_anahtari_yoksa_bos_doner(monkeypatch):
+    monkeypatch.delenv("SERPER_API_KEY", raising=False)
+    kisi = Kisi(ad_soyad="Melike Tıkır")
+    assert tarayici._serper_ara(kisi, alan_kisiti=["instagram.com"]) == []
+
+
+def test_verilen_kullanici_adiyla_bulunan_kayit_supheli_degil():
+    """Kullanicinin KENDI verdigi kullanici adiyla bulunan profil kesin sayilmali (supheli=False)."""
+    kayit = tarayici._kayit_olustur("github", "gercek_ad", "https://github.com/gercek_ad", "bio", supheli=False)
+    assert kayit.supheli is False
+
+
+def test_tahmin_edilen_kullanici_adiyla_bulunan_kayit_supheli():
+    """Ad-soyaddan tahmin edilen kullanici adiyla bulunan profil baskasina ait olabilir (supheli=True)."""
+    kayit = tarayici._kayit_olustur("github", "tahmin_ad", "https://github.com/tahmin_ad", "bio", supheli=True)
+    assert kayit.supheli is True
+
+
+def test_eposta_yerel_adi_kullanici_adi_tahminine_eklenir(monkeypatch):
+    """kisi.eposta verilmisse @ oncesi kisim da denenecek kullanici adlarina girmeli."""
+    yakalanan_gorevler = []
+
+    def sahte_havuz_calistir(gorevler):
+        yakalanan_gorevler.extend(gorevler)
+        return []
+
+    monkeypatch.setattr(tarayici, "_playwright_kontrol_grubu", sahte_havuz_calistir)
+    monkeypatch.setattr(tarayici, "_x_kontrol", lambda ad, supheli=True: None)
+    monkeypatch.setattr(tarayici, "sosyal_bul", lambda kisi: [])
+
+    kisi = Kisi(ad_soyad="Zz Yy", eposta="ozel_kullanici_adi@example.com")
+    tarayici.sosyal_tara(kisi)
+
+    denenen_adlar = {ad for _, ad, _ in yakalanan_gorevler}
+    assert "ozel_kullanici_adi" in denenen_adlar
+
+
+def test_sizinti_anahtari_yoksa_bos_doner(monkeypatch):
+    monkeypatch.delenv("HIBP_API_KEY", raising=False)
+    kisi = Kisi(ad_soyad="Melike Tıkır", eposta="test@example.com")
+    assert tarayici.sizinti_kontrol(kisi) == []
+
+
+def test_sizinti_404_temiz_demek(monkeypatch):
+    monkeypatch.setenv("HIBP_API_KEY", "sahte")
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: _SahteYanit(404))
+    kisi = Kisi(ad_soyad="Melike Tıkır", eposta="temiz@example.com")
+    assert tarayici.sizinti_kontrol(kisi) == []
+
+
+def test_sizinti_bulunursa_supheli_degil_kayit_doner(monkeypatch):
+    """E-posta zaten dogrulanmis oldugundan (giris akisi) sizinti kaydi supheli=False olmali."""
+
+    class _SahteSizintiYanit:
+        status_code = 200
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return [{"Name": "ExampleBreach", "Title": "Example Breach",
+                      "Description": "Bir <em>aciklama</em>.", "BreachDate": "2019-01-01"}]
+
+    monkeypatch.setenv("HIBP_API_KEY", "sahte")
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: _SahteSizintiYanit())
+    kisi = Kisi(ad_soyad="Melike Tıkır", eposta="sizmis@example.com")
+
+    kayitlar = tarayici.sizinti_kontrol(kisi)
+
+    assert len(kayitlar) == 1
+    assert kayitlar[0].supheli is False
+    assert "Example Breach" in kayitlar[0].baslik
+    assert "<em>" not in kayitlar[0].icerik
