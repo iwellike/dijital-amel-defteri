@@ -113,12 +113,20 @@ def _serper_ara(kisi: Kisi, alan_kisiti: list[str]) -> list[Kayit]:
 
 def sosyal_bul(kisi: Kisi) -> list[Kayit]:
     """Kullanici adi verilmeden, sadece ad-soyadla sosyal medya hesabi/bahsi arar.
-    Not: ayni isimli farkli kisiler de cikabilir - eslestirme Modul 2'de (ek_bilgi ile) yapilir."""
-    return (
-        _google_ara(kisi, alan_kisiti=SOSYAL_ARAMA_ALANLARI)
-        + _serper_ara(kisi, alan_kisiti=SOSYAL_ARAMA_ALANLARI)
-        + _tavily_ara(kisi, "general", "sosyal", alan_kisiti=SOSYAL_ARAMA_ALANLARI)
-    )
+    Not: ayni isimli farkli kisiler de cikabilir - eslestirme Modul 2'de (ek_bilgi ile) yapilir.
+    Her kaynak BAGIMSIZ calisir: biri patlarsa (ornegin Google CSE 403) digerleri yine de
+    denenir - art arda toplanirsa ilk hata digerlerinin hic calismasini engellerdi."""
+    kayitlar: list[Kayit] = []
+    for kaynak_fn in (_google_ara, _serper_ara):
+        try:
+            kayitlar += kaynak_fn(kisi, alan_kisiti=SOSYAL_ARAMA_ALANLARI)
+        except Exception as e:
+            print(f"[sosyal_bul] {kaynak_fn.__name__} atlandi: {e}")
+    try:
+        kayitlar += _tavily_ara(kisi, "general", "sosyal", alan_kisiti=SOSYAL_ARAMA_ALANLARI)
+    except Exception as e:
+        print(f"[sosyal_bul] tavily atlandi: {e}")
+    return kayitlar
 
 
 def web_ara(kisi: Kisi) -> list[Kayit]:

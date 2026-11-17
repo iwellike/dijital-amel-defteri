@@ -69,6 +69,15 @@ def test_ayni_epostaya_hizli_ikinci_kod_istegi_reddedilir(client, sent_codes):
     assert r2.status_code == 429
 
 
+def test_baskasinin_epostasi_icin_tarama_baslatilamaz(client, sent_codes):
+    """Giris yapan kullanici sadece KENDI dogruladigi eposta icin tarama baslatabilir -
+    farkli bir eposta (baskasini sorgulamaya calismak, HIBP/Holehe'yi baskasinin epostasina
+    karsi calistirmak) sunucu tarafinda reddedilmeli, sadece arayuzde engellenmemeli."""
+    giris_ve_dogrula(client, sent_codes, "alice3@test.com")
+    r = client.post("/tarama", json={"ad_soyad": "Birisi", "eposta": "baskasi@test.com"})
+    assert r.status_code == 403
+
+
 def test_baskasinin_taramasina_erisememe(client, sent_codes, mock_dis_servisler):
     giris_ve_dogrula(client, sent_codes, "alice2@test.com")
     r = client.post("/tarama", json={"ad_soyad": "Alice", "eposta": "alice2@test.com"})
