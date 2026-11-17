@@ -153,6 +153,36 @@ def test_eposta_yerel_adi_kullanici_adi_tahminine_eklenir(monkeypatch):
     assert "ozel_kullanici_adi" in denenen_adlar
 
 
+def test_hesap_bul_eposta_yoksa_bos_doner():
+    kisi = Kisi(ad_soyad="Melike Tıkır")
+    assert tarayici.hesap_bul(kisi) == []
+
+
+def test_hesap_bul_var_olan_hesaplari_supheli_olmadan_doner(monkeypatch):
+    sahte_sonuclar = [
+        {"name": "instagram", "domain": "instagram.com", "exists": True, "rateLimit": False},
+        {"name": "ebay", "domain": "ebay.com", "exists": False, "rateLimit": False},
+        {"name": "yahoo", "domain": "yahoo.com", "exists": False, "rateLimit": True},
+    ]
+    monkeypatch.setattr(tarayici, "_holehe_calistir", lambda eposta: sahte_sonuclar)
+    kisi = Kisi(ad_soyad="Melike Tıkır", eposta="test@example.com")
+
+    kayitlar = tarayici.hesap_bul(kisi)
+
+    assert len(kayitlar) == 1
+    assert kayitlar[0].supheli is False
+    assert "instagram.com" in kayitlar[0].baslik
+
+
+def test_hesap_bul_holehe_patlarsa_bos_doner(monkeypatch):
+    def patla(eposta):
+        raise RuntimeError("baglanti hatasi")
+
+    monkeypatch.setattr(tarayici, "_holehe_calistir", patla)
+    kisi = Kisi(ad_soyad="Melike Tıkır", eposta="test@example.com")
+    assert tarayici.hesap_bul(kisi) == []
+
+
 def test_sizinti_anahtari_yoksa_bos_doner(monkeypatch):
     monkeypatch.delenv("HIBP_API_KEY", raising=False)
     kisi = Kisi(ad_soyad="Melike Tıkır", eposta="test@example.com")

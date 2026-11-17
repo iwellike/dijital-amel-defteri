@@ -37,8 +37,9 @@ def _tavily_ara(kisi: Kisi, konu: str, kaynak: str, alan_kisiti: list[str] | Non
     ekstra = {"include_domains": alan_kisiti} if alan_kisiti else {}
     sonuc = client.search(f'"{kisi.ad_soyad}"', topic=konu, max_results=10, **ekstra)
     return [
-        # supheli=True: sadece ad-soyad eslesmesi, es-isimli baska birine ait olabilir
-        Kayit(kaynak=kaynak, baslik=r["title"], icerik=r["content"], url=r["url"], supheli=True)
+        # ad-soyad TAM olarak baslikta geciyor (_ad_soyad_geciyor_mu) - tahmine dayali degil,
+        # bu yuzden supheli=False (varsayilan); zayif sinyal sadece kullanici adi tahmininde
+        Kayit(kaynak=kaynak, baslik=r["title"], icerik=r["content"], url=r["url"])
         for r in sonuc["results"]
         if _ad_soyad_geciyor_mu(r["title"], kisi.ad_soyad)
     ]
@@ -68,7 +69,7 @@ def _google_ara(kisi: Kisi, alan_kisiti: list[str]) -> list[Kayit]:
     )
     yanit.raise_for_status()
     return [
-        Kayit(kaynak="sosyal", baslik=r["title"], icerik=r.get("snippet", ""), url=r["link"], supheli=True)
+        Kayit(kaynak="sosyal", baslik=r["title"], icerik=r.get("snippet", ""), url=r["link"])
         for r in yanit.json().get("items", [])
         if _ad_soyad_geciyor_mu(r["title"], kisi.ad_soyad)
     ]
@@ -104,7 +105,7 @@ def _serper_ara(kisi: Kisi, alan_kisiti: list[str]) -> list[Kayit]:
     )
     yanit.raise_for_status()
     return [
-        Kayit(kaynak="sosyal", baslik=r["title"], icerik=r.get("snippet", ""), url=r["link"], supheli=True)
+        Kayit(kaynak="sosyal", baslik=r["title"], icerik=r.get("snippet", ""), url=r["link"])
         for r in yanit.json().get("organic", [])
         if _ad_soyad_geciyor_mu(r["title"], kisi.ad_soyad)
     ]
@@ -238,10 +239,10 @@ def _x_kontrol(kullanici_adi: str, supheli: bool = True) -> Kayit | None:
 def sosyal_tara(kisi: Kisi) -> list[Kayit]:
     """Instagram/X/GitHub'da herkese açık profil var mı diye bakar: verilen kullanici adlari +
     ad-soyad ve e-posta'dan tahmin edilen olasi kullanici adlari icin. Ayrica sadece ad-soyadla da
-    (Google/Tavily) sosyal medya hesabi/bahsi arar. Bir kaynak engellerse onu atlar, digerlerine
-    devam eder. Kontroller PARALEL calisir (X httpx ile thread-safe; instagram/github icin
-    birkac browser birden acilir) - sirayla yapilsa tarama suresi kullanici adi sayisiyla
-    orantili uzardi.
+    (Google/Tavily) sosyal medya hesabi/bahsi arar, ve e-postanin 120+ serviste (Holehe) kayitli
+    olup olmadigina bakar. Bir kaynak engellerse onu atlar, digerlerine devam eder. Kontroller
+    PARALEL calisir (X httpx ile thread-safe; instagram/github icin birkac browser birden
+    acilir) - sirayla yapilsa tarama suresi kullanici adi sayisiyla orantili uzardi.
     kisi.kullanici_adlari KENDI verdigi icin kesin (supheli=False); e-posta yerel adi ve
     ad-soyaddan tahmin edilenler sadece olasilik (supheli=True)."""
     verilen = set(kisi.kullanici_adlari)
@@ -271,6 +272,8 @@ def sosyal_tara(kisi: Kisi) -> list[Kayit]:
     except Exception as e:  # Tavily erisilemedi - dogrudan profil sonuclariyla devam
         print(f"[sosyal_tara] isimle kesif atlandi: {e}")
 
+    kayitlar += hesap_bul(kisi)  # holehe - kendi icinde hata yutuyor, hic raise etmez
+
     gorulen_url: set[str] = set()
     benzersiz = []
     for k in kayitlar:
@@ -279,6 +282,54 @@ def sosyal_tara(kisi: Kisi) -> list[Kayit]:
         gorulen_url.add(k.url)
         benzersiz.append(k)
     return benzersiz
+
+
+def _holehe_calistir(eposta: str) -> list[dict]:
+    """Holehe'nin butun site modullerini (120+ servis) TEK bir e-posta icin calistirir.
+    holehe.core.maincore() CLI'ya ozel (argparse + kendi kendini pip upgrade eder) oldugundan
+    onun yerine ayni ic fonksiyonlari (import_submodules/get_functions/launch_module) dogrudan
+    kullaniyoruz."""
+    import trio
+    import httpx
+    from holehe.core import get_functions, import_submodules, launch_module
+
+    async def _gorev() -> list[dict]:
+        websites = get_functions(import_submodules("holehe.modules"))
+        out: list[dict] = []
+        async with httpx.AsyncClient(timeout=10) as client:
+            async with trio.open_nursery() as nursery:
+                for website in websites:
+                    nursery.start_soon(launch_module, website, eposta, client, out)
+        return out
+
+    return trio.run(_gorev)
+
+
+def hesap_bul(kisi: Kisi) -> list[Kayit]:
+    """Holehe (acik kaynak, ucretsiz) - kisi.eposta'nin 120+ serviste (Instagram, GitHub,
+    Spotify, Amazon...) kayitli olup olmadigini sitelerin kendi 'sifremi unuttum'
+    mekanizmasina sorarak kontrol eder. Kullanici adi TAHMIN ETMEZ, dogrudan dogrulanmis
+    e-postaya sordugu icin supheli=False (kesin) - _kullanici_adi_tahminleri'ndeki gibi
+    baskasinin hesabini bulma riski yok."""
+    if not kisi.eposta:
+        return []
+    try:
+        sonuclar = _holehe_calistir(kisi.eposta)
+    except Exception as e:  # holehe kurulu degil / trio hatasi - atla
+        print(f"[hesap_bul] holehe calistirilamadi: {e}")
+        return []
+
+    return [
+        Kayit(
+            kaynak="sosyal",
+            baslik=f"Kayıtlı hesap: {s['domain']}",
+            icerik=f"{kisi.eposta} e-postası {s['domain']} sitesinde kayıtlı.",
+            url=f"https://{s['domain']}",
+            supheli=False,
+        )
+        for s in sonuclar
+        if s.get("exists") and not s.get("rateLimit")
+    ]
 
 
 def sizinti_kontrol(kisi: Kisi) -> list[Kayit]:

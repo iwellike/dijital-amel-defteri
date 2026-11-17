@@ -8,4 +8,5 @@ google-genai
 anthropic
 tavily-python
 playwright
+holehe
 pytest

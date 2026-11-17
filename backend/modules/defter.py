@@ -4,14 +4,18 @@ from backend.models import Kayit
 
 PROMPT = """Aşağıdaki kayıt "{ad}" adlı kişi hakkında internette bulunan bir izdir.
 Kişiyi aynı/benzer isimli başkalarından ayırt etmek için ek bilgi: {ek_bilgi}
-Bu kayıt {kesinlik}.
+Bu kayıt {kesinlik} bulundu.
 
 Etiketle:
 - duygu: "olumlu" | "olumsuz" | "notr"
 - dogruluk: "dogru" | "yanlis" | "supheli"
 - risk: "veri_ifsasi" | "itibar" | "eski_icerik" | "yok"
 - eslesme: bu kayıt gerçekten "{ad}" kişisine mi ait, yoksa aynı/benzer isimli başka biri mi?
-  "yuksek" | "dusuk" | "belirsiz" (ek bilgi verilmediyse veya karar veremiyorsan "belirsiz")
+  "yuksek": "{ad}" kayıtta (başlık, kullanıcı adı veya içerik) geçiyor ve bunu çürüten bir bilgi yok.
+  "dusuk": içerikte "{ad}" yerine açıkça FARKLI bir isim/kimlik görülüyor (ör. başka bir ad-soyad).
+  "belirsiz": ne destekleyen ne çürüten hiçbir isim sinyali yok.
+  Ek bilgi sadece "yuksek"/"belirsiz" arasında kalındığında tercih belirlemek içindir;
+  ek bilginin VERİLMEMİŞ olması tek başına "belirsiz" ya da "dusuk" sebebi DEĞİLDİR.
 - gerekce: yukarıdaki etiketleri neden verdiğini açıklayan tek cümlelik kısa gerekçe
 JSON anahtarları: duygu, dogruluk, risk, eslesme, gerekce
 
@@ -31,10 +35,14 @@ GEREKCE_MAX_UZUNLUK = 240
 
 
 def etiketle(kayit: Kayit, ad: str, ek_bilgi: str | None = None) -> Kayit:
+    # Bu sadece ek bir ipucu - asil karari kaydin icerigi belirlemeli. Ozellikle tahminle
+    # bulunan kayitlarda icerik baskasina ait oldugunu acikca gosteriyorsa (farkli isim gibi)
+    # bunu "dusuk" olarak degerlendir; icerik celiski gostermiyorsa tahmin olmasi tek basina
+    # "dusuk" sebebi degildir.
     kesinlik = (
-        "kullanıcının kendi doğruladığı kullanıcı adı/e-posta ile doğrudan bulundu (yüksek güven)"
+        "kullanıcının kendi doğruladığı kullanıcı adı/e-posta ile"
         if not kayit.supheli
-        else "yalnızca ad-soyad temelli arama/tahminle bulundu (başka bir kişiye ait olabilir, düşük güven)"
+        else "yalnızca kullanıcı adı tahminiyle - profilin gerçekten bu kişiye mi ait olduğunu içerikten kontrol et"
     )
     etiket = sor_json(
         PROMPT.format(ad=ad, ek_bilgi=ek_bilgi or "(verilmedi)", kesinlik=kesinlik, icerik=kayit.icerik)
