@@ -29,10 +29,13 @@ def _ollama(prompt: str, model: str) -> str:
 
 
 def _gemini(prompt: str, model: str) -> str:
-    from google import genai  # GEMINI_API_KEY .env'den okunur
+    from google import genai
+    # api_key acikca verilmezse SDK GOOGLE_API_KEY ve GEMINI_API_KEY'den otomatik secim yapiyor
+    # ve ikisi de varsa (burada GOOGLE_API_KEY, Custom Search icin ayri bir anahtar) yanlislikla
+    # GOOGLE_API_KEY'i seciyor -> Gemini'de yetkisi olmadigindan 403 Permission denied.
     # client referansı tutulmazsa generate_content bitmeden GC'ye gidip
     # bağlantıyı kapatıyor ("client has been closed" hatası)
-    client = genai.Client()
+    client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
     return client.models.generate_content(model=model, contents=prompt).text
 
 
