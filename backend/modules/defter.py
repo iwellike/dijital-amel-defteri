@@ -73,6 +73,7 @@ def defter_cikar(kayitlar: list[Kayit], ad: str, ek_bilgi: str | None = None) ->
         except Exception as e:  # tek kaydin LLM/JSON hatasi tum analizi dusurmesin
             print(f"[defter_cikar] '{k.baslik}' etiketlenemedi: {e}")
             etiketli.append(k)  # etiketsiz ama kayipsiz devam
-    # once eslesmesi dusuk/belirsiz olanlar sona, sonra zaman cizelgesi
-    etiketli.sort(key=lambda k: (k.eslesme == "dusuk", k.tarih is None, k.tarih))
+    # once eslesme guvenine gore (yuksek -> belirsiz/yok -> dusuk), sonra zaman cizelgesi
+    eslesme_sirasi = {"yuksek": 0, "dusuk": 2}
+    etiketli.sort(key=lambda k: (eslesme_sirasi.get(k.eslesme, 1), k.tarih is None, k.tarih))
     return {"kayitlar": etiketli, "risk_skoru": risk_skoru(etiketli)}
