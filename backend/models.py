@@ -13,11 +13,12 @@ def _simdi() -> datetime:
 class Kisi(BaseModel):
     """POST /defter girdisi — tablo değil."""
 
-    ad_soyad: str
-    kullanici_adlari: list[str] = []
+    ad_soyad: str = Field(min_length=1, max_length=120)
+    # max_length=20: tek taramada tetiklenen dis API/Playwright cagrisi sayisini sinirlar
+    kullanici_adlari: list[str] = Field(default_factory=list, max_length=20)
     eposta: Optional[str] = None
     # Ayni isimli baska kisilerle karismamasi icin: sehir/meslek/isveren gibi ayirt edici bilgi
-    ek_bilgi: Optional[str] = None
+    ek_bilgi: Optional[str] = Field(default=None, max_length=300)
 
 
 class GirisIstek(BaseModel):
