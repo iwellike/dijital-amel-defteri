@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -26,6 +28,12 @@ from backend.modules.tovbe import tovbe_et  # noqa: E402
 
 app = FastAPI(title="Dijital Amel Defteri")
 init_db()
+
+TARAMA_BEKLEME = timedelta(minutes=5)  # kullanici basina ardisik tarama sinirlamasi (API kotasi/maliyeti)
+
+
+def _ayni_isim(a: str, b: str) -> bool:
+    return a.strip().casefold() == b.strip().casefold()
 
 
 @app.post("/giris")
@@ -137,11 +145,30 @@ def tarama_baslat(
     kullanici = session.exec(select(Kullanici).where(Kullanici.eposta == eposta)).first()
     if kullanici is None:
         kullanici = Kullanici(eposta=kisi.eposta, ad_soyad=kisi.ad_soyad, kullanici_adlari=kisi.kullanici_adlari)
+        session.add(kullanici)
+        session.commit()
     else:
-        kullanici.ad_soyad = kisi.ad_soyad
+        if not _ayni_isim(kullanici.ad_soyad, kisi.ad_soyad):
+            # Eposta sahipligi dogrulanmis olsa da ad-soyad bu epostaya ilk taramada baglaniyor:
+            # yoksa kendi epostanla baskasinin adina tarama baslatip (HIBP/Holehe/eposta-tahmini
+            # gibi) KENDI eposta sinyallerinin baskasinin raporunda cikmasina sebep olabilirsin.
+            raise HTTPException(
+                403,
+                "bu eposta zaten baska bir ad-soyad ile kayitli - "
+                "eposta kendine ait olsa da baskasinin adina tarama baslatamazsin",
+            )
         kullanici.kullanici_adlari = kisi.kullanici_adlari
-    session.add(kullanici)
-    session.commit()
+        session.add(kullanici)
+        session.commit()
+
+        son_tarama = session.exec(
+            select(Tarama).where(Tarama.kullanici_id == kullanici.id).order_by(Tarama.tarih.desc())
+        ).first()
+        if son_tarama and datetime.now(timezone.utc) - son_tarama.tarih < TARAMA_BEKLEME:
+            raise HTTPException(
+                429,
+                f"cok sik tarama baslatildi, {int(TARAMA_BEKLEME.total_seconds() // 60)} dakika sonra tekrar dene",
+            )
 
     tarama = Tarama(kullanici_id=kullanici.id, durum="bekliyor")
     session.add(tarama)

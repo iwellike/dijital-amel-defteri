@@ -88,6 +88,37 @@ def test_ek_bilgisiz_tarama_baslatilamaz(client, sent_codes):
     assert r.status_code == 400
 
 
+def test_cok_sik_tarama_baslatilamaz(client, sent_codes, mock_dis_servisler):
+    giris_ve_dogrula(client, sent_codes, "gina@test.com")
+    r1 = client.post("/tarama", json={"ad_soyad": "Gina", "eposta": "gina@test.com", "ek_bilgi": "test"})
+    assert r1.status_code == 200
+    r2 = client.post("/tarama", json={"ad_soyad": "Gina", "eposta": "gina@test.com", "ek_bilgi": "test"})
+    assert r2.status_code == 429
+
+
+def test_eposta_baska_ad_soyad_ile_tarama_baslatilamaz(client, sent_codes, mock_dis_servisler):
+    """Gercek bug: eposta sahipligi dogrulanmis olsa da ad-soyad kontrolsuzdu -
+    kendi epostanla baskasinin adina tarama baslatilabiliyordu ve HIBP/Holehe/eposta-tahmini
+    gibi KENDI eposta sinyaller baskasinin raporunda cikiyordu."""
+    giris_ve_dogrula(client, sent_codes, "henry@test.com")
+    r1 = client.post("/tarama", json={"ad_soyad": "Henry Gercek", "eposta": "henry@test.com", "ek_bilgi": "test"})
+    assert r1.status_code == 200
+
+    r2 = client.post("/tarama", json={"ad_soyad": "Baska Birisi", "eposta": "henry@test.com", "ek_bilgi": "test"})
+    assert r2.status_code == 403
+
+
+def test_cok_fazla_kullanici_adi_reddedilir(client, sent_codes):
+    """21 kullanici adi tek taramada 21 Playwright/HTTP cagrisi tetikler - API maliyeti/DoS
+    sinirlamasi icin kullanici_adlari uzunlugu sinirli olmali."""
+    giris_ve_dogrula(client, sent_codes, "ivy@test.com")
+    r = client.post("/tarama", json={
+        "ad_soyad": "Ivy", "eposta": "ivy@test.com", "ek_bilgi": "test",
+        "kullanici_adlari": [f"ad{i}" for i in range(21)],
+    })
+    assert r.status_code == 422
+
+
 def test_baskasinin_taramasina_erisememe(client, sent_codes, mock_dis_servisler):
     giris_ve_dogrula(client, sent_codes, "alice2@test.com")
     r = client.post("/tarama", json={"ad_soyad": "Alice", "eposta": "alice2@test.com", "ek_bilgi": "test"})
