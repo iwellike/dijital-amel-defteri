@@ -39,7 +39,16 @@ Her kayıt LLM ile etiketlenir:
 ### Modül 3 — Dijital Tövbe (`backend/modules/tovbe.py`)
 Sorunlu her kayıt için aksiyon önerisi + taslak metin:
 - site sahibine kaldırma talebi
-- arama motoru kaldırma formu / KVKK başvurusu taslağı (Türkiye'de "unutulma hakkı"nın hukuki dayanağı rapora yazılmadan önce kaynaktan DOĞRULANACAK)
+- arama motoru kaldırma formu / KVKK başvurusu taslağı — "unutulma hakkı"nın hukuki dayanağı (DOĞRULANDI, 2026-11-16):
+  KVKK'da (6698 sayılı Kanun) "unutulma hakkı" adıyla ayrı bir madde yok; hak, KVKK m.4 (genel ilkeler), m.7
+  (silme/yok etme/anonimleştirme) ve m.11 (ilgili kişinin silme/yok etme talep hakkı) ile Anayasa m.20 (özel
+  hayatın gizliliği/kişisel verilerin korunması) ve Türk Medeni Kanunu'nun kişilik haklarına ilişkin
+  hükümlerinden türetiliyor. Arama motorları özelinde somut uygulama kriterleri KVK Kurulu'nun 23.06.2020
+  tarih ve 2020/481 sayılı kararı ve bu karara dayanan "Unutulma Hakkı Rehberi"nde yer alıyor (ad-soyad
+  aramasında çıkan, güncelliğini yitirmiş/orantısız sonuçların indeksten çıkarılması talebi). Kaynak:
+  kvkk.gov.tr/Icerik/6776/2020-481. Tövbe taslaklarında KVKK başvurusu için bu dayanak kullanılabilir;
+  LLM'in kendiliğinden madde numarası uydurmasına hâlâ izin verilmez (tovbe.py promptundaki "[DOĞRULANACAK]
+  yaz" talimatı farklı/belirsiz durumlar için duruyor).
 - anti-SEO: doğru içerik üretme önerileri
 - gizlilik ayarı önerileri
 
