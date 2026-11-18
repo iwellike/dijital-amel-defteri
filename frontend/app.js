@@ -129,8 +129,8 @@ function renderProfil() {
         <input id="profil-adlar-input" placeholder="kullanici_adi">
       </div>
       <div style="height:1.1rem;"></div>
-      <label class="field-label" for="profil-ek-bilgi">Ek bilgi <span style="color:var(--ink-faint);">(isteğe bağlı)</span></label>
-      <input class="field" id="profil-ek-bilgi" placeholder="Aynı isimli başkalarından ayırt etsin: şehir, meslek, okul/işyeri...">
+      <label class="field-label" for="profil-ek-bilgi">Ek bilgi <span style="color:var(--ink-faint);">(zorunlu — aynı isimli başkalarından ayırt eder)</span></label>
+      <input class="field" id="profil-ek-bilgi" placeholder="Örn: şehir, meslek, okul/işyeri...">
       <button class="btn block" id="profil-basla" style="margin-top:1.4rem;">Taramayı başlat</button>
       <p class="error" id="profil-hata" hidden></p>
     </div>
@@ -165,7 +165,8 @@ function renderProfil() {
     const hata = document.getElementById('profil-hata');
     hata.hidden = true;
     if (!ad_soyad) { hata.textContent = 'Ad soyad gir.'; hata.hidden = false; return; }
-    const ek_bilgi = document.getElementById('profil-ek-bilgi').value.trim() || null;
+    const ek_bilgi = document.getElementById('profil-ek-bilgi').value.trim();
+    if (!ek_bilgi) { hata.textContent = 'Ek bilgi gir — aynı isimli başkalarından seni ayırt etmek için gerekli.'; hata.hidden = false; return; }
     try {
       const r = await api('/tarama', { method: 'POST', body: { ad_soyad, kullanici_adlari: adlar, eposta: state.eposta, ek_bilgi } });
       location.hash = `#/ilerleme/${r.tarama_id}`;
@@ -239,13 +240,17 @@ async function renderDefterim(id) {
   const skorYorum = t.risk_skoru == null ? '' : t.risk_skoru < 25 ? 'düşük risk' : t.risk_skoru < 55 ? 'orta risk' : 'yüksek risk';
 
   app.innerHTML = `
-    <span class="eyebrow">Defterim · Tarama #${t.tarama_id}</span>
+    <div class="defterim-head">
+      <span class="eyebrow">Defterim · Tarama #${t.tarama_id}</span>
+      <button class="btn secondary small yazdir no-print">Raporu yazdır / PDF olarak kaydet</button>
+    </div>
     <div class="score-row" style="margin-top:.5rem;">
       <span class="score">${t.risk_skoru ?? '—'}</span><span class="score-label">/ 100 · ${skorYorum}</span>
     </div>
     <div class="score-bar"><span style="width:${t.risk_skoru ?? 0}%;background:${bantRengi};"></span></div>
+    ${t.risk_skoru_tovbe_sonrasi != null && t.risk_skoru_tovbe_sonrasi !== t.risk_skoru ? `<p class="score-notice">"Yapıldı" işaretlenen tövbe önerileri hariç tutulursa risk skoru <strong>${t.risk_skoru_tovbe_sonrasi}</strong>/100 olur.</p>` : ''}
     ${t.hatalar && t.hatalar.length ? `<p class="score-notice">Not: ${t.hatalar.map((h) => escapeHtml(h.split(':')[0])).join(', ')} kaynağında bir sorun oldu, tarama diğer kaynaklarla devam etti.</p>` : ''}
-    <div class="filters">
+    <div class="filters no-print">
       <div class="group" id="filtre-kaynak">
         <button class="f on" data-v="tumu">tümü</button>
         ${kaynaklar.map((k) => `<button class="f" data-v="${k}">${KAYNAK_ETIKET[k] || k}</button>`).join('')}
@@ -256,7 +261,7 @@ async function renderDefterim(id) {
       </div>
     </div>
     <div id="timeline"></div>
-    ${t.tovbe && t.tovbe.length ? `<a class="btn" href="#/tovbe/${t.tarama_id}" style="display:inline-block;margin-top:1.5rem;">Tövbe önerilerini gör (${t.tovbe.length})</a>` : ''}
+    ${t.tovbe && t.tovbe.length ? `<a class="btn no-print" href="#/tovbe/${t.tarama_id}" style="display:inline-block;margin-top:1.5rem;">Tövbe önerilerini gör (${t.tovbe.length})</a>` : ''}
   `;
 
   function guvenliHref(url) {
@@ -268,7 +273,7 @@ async function renderDefterim(id) {
     const baslik = href ? `<a href="${href}" target="_blank" rel="noopener">${escapeHtml(k.baslik)}</a>` : escapeHtml(k.baslik);
     const icerik = (k.icerik || '').slice(0, 220);
     return `
-      <div class="entry">
+      <div class="entry" data-id="${k.id}">
         <div class="top"><span class="title">${baslik}</span><span class="date mono">${escapeHtml(k.tarih)}</span></div>
         <span class="src">${escapeHtml(KAYNAK_ETIKET[k.kaynak] || k.kaynak)}</span>
         ${k.eslesme === 'dusuk' ? `<p class="warn-note">⚠ Muhtemelen başka biri — aynı/benzer isimli başka bir kişiye ait olabilir.</p>` : ''}
@@ -279,6 +284,7 @@ async function renderDefterim(id) {
           ${k.dogruluk ? `<span class="tag ${k.dogruluk === 'yanlis' ? 'bad' : k.dogruluk === 'supheli' ? 'warn' : 'good'}">${escapeHtml(DOGRULUK_ETIKET[k.dogruluk] || k.dogruluk)}</span>` : ''}
           ${k.risk ? `<span class="tag ${k.risk === 'yok' ? 'good' : k.risk === 'eski_icerik' ? 'warn' : 'bad'}">${escapeHtml(RISK_ETIKET[k.risk] || k.risk)}</span>` : ''}
         </div>
+        <button class="itiraz no-print ${k.itiraz_edildi ? 'on' : ''}">${k.itiraz_edildi ? '✓ Yanlış olarak işaretlendi' : 'Bu etiket yanlış'}</button>
       </div>`;
   }
 
@@ -298,6 +304,22 @@ async function renderDefterim(id) {
     filtreRisk = b.dataset.v;
     document.querySelectorAll('#filtre-risk .f').forEach((x) => x.classList.toggle('on', x === b));
     draw();
+  });
+
+  document.querySelector('.yazdir').addEventListener('click', () => window.print());
+
+  document.getElementById('timeline').addEventListener('click', async (e) => {
+    if (!e.target.classList.contains('itiraz')) return;
+    const card = e.target.closest('.entry');
+    const kayitId = card.dataset.id;
+    const kayit = t.kayitlar.find((x) => String(x.id) === kayitId);
+    const yeni = !kayit.itiraz_edildi;
+    try {
+      await api(`/kayit/${kayitId}`, { method: 'PATCH', body: { itiraz_edildi: yeni } });
+      kayit.itiraz_edildi = yeni;
+      e.target.classList.toggle('on', yeni);
+      e.target.textContent = yeni ? '✓ Yanlış olarak işaretlendi' : 'Bu etiket yanlış';
+    } catch (err) { toast(err.message); }
   });
 
   draw();
@@ -373,6 +395,21 @@ async function renderTovbe(id) {
   });
 }
 
+function trendSvg(taramalar) {
+  const noktalar = taramalar.filter((s) => s.risk_skoru != null).slice().reverse();
+  if (noktalar.length < 2) return '';
+  const w = 100, h = 32;
+  const adim = w / (noktalar.length - 1);
+  const pts = noktalar.map((s, i) => `${(i * adim).toFixed(1)},${(h - (s.risk_skoru / 100) * h).toFixed(1)}`).join(' ');
+  return `
+    <div class="trend">
+      <span class="trend-label">Risk skoru trendi (${noktalar.length} tarama, soldan sağa zaman)</span>
+      <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" class="trend-svg">
+        <polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+      </svg>
+    </div>`;
+}
+
 // ---------- Ekran 6: Geçmiş taramalar ----------
 async function renderGecmis() {
   app.innerHTML = `<div class="loading">Yükleniyor…</div>`;
@@ -383,6 +420,7 @@ async function renderGecmis() {
     <span class="eyebrow">Geçmiş</span>
     <h1 style="margin-top:.4rem;">Geçmiş taramalar.</h1>
     <p class="lede">İki tarama seç, aralarında neyin temizlendiğini gör.</p>
+    ${trendSvg(liste)}
     <div id="scan-list" style="margin-top:1rem;"></div>
     <div class="compare-bar"><button class="btn" id="karsilastir-btn" disabled>Karşılaştır</button></div>
     <div id="compare-area"></div>

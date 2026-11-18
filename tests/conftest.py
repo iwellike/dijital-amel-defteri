@@ -5,7 +5,7 @@ _fd, _db_path = tempfile.mkstemp(suffix=".db")
 os.close(_fd)
 os.environ["DATABASE_URL"] = f"sqlite:///{_db_path}"
 # .env'de gerçek anahtarlar olsa da testlerde dış servislere gidilmesin
-for _anahtar in ("TAVILY_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY", "SMTP_KULLANICI", "SMTP_SIFRE"):
+for _anahtar in ("TAVILY_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY", "SMTP_KULLANICI", "SMTP_SIFRE", "SERPER_API_KEY", "GOOGLE_API_KEY"):
     os.environ[_anahtar] = ""
 
 import pytest  # noqa: E402

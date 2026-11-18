@@ -11,6 +11,7 @@ from backend.models import (  # noqa: E402
     DogrulaIstek,
     GirisIstek,
     Kayit,
+    KayitItirazIstek,
     Kisi,
     Kullanici,
     Tarama,
@@ -19,6 +20,7 @@ from backend.models import (  # noqa: E402
 )
 from backend.modules import kimlik  # noqa: E402
 from backend.modules.defter import defter_cikar  # noqa: E402
+from backend.modules.defter import risk_skoru as hesapla_risk_skoru  # noqa: E402
 from backend.modules.tarayici import tara_ilerlemeli  # noqa: E402
 from backend.modules.tovbe import tovbe_et  # noqa: E402
 
@@ -127,6 +129,10 @@ def tarama_baslat(
 ):
     if kisi.eposta != eposta:
         raise HTTPException(403, "sadece dogruladigin kendi epostan icin tarama yapabilirsin")
+    if not (kisi.ek_bilgi or "").strip():
+        # Ek bilgisiz tarama, ayni/benzer isimli baskalarindan ayirt edilemiyor
+        # (bkz. defter.py etiketle) - LLM'e verecek hicbir ayirt edici sinyal olmuyor.
+        raise HTTPException(400, "ek bilgi gerekli - seni ayni isimli baskalarindan ayirt eder (sehir, meslek, okul...)")
 
     kullanici = session.exec(select(Kullanici).where(Kullanici.eposta == eposta)).first()
     if kullanici is None:
@@ -163,12 +169,16 @@ def tarama_durumu(tarama_id: int, session: Session = Depends(get_session), epost
         else []
     )
 
+    cozulen_kayit_idleri = {o.kayit_id for o in oneriler if o.durum == "yapildi"}
+    kalan_kayitlar = [k for k in kayitlar if k.id not in cozulen_kayit_idleri]
+
     return {
         "tarama_id": tarama.id,
         "durum": tarama.durum,
         "asama": tarama.asama,
         "hatalar": tarama.hatalar,
         "risk_skoru": tarama.risk_skoru,
+        "risk_skoru_tovbe_sonrasi": hesapla_risk_skoru(kalan_kayitlar),
         "kayitlar": kayitlar,
         "tovbe": oneriler,
     }
@@ -219,6 +229,28 @@ def tovbe_durum_guncelle(
     session.add(oneri)
     session.commit()
     return {"id": oneri.id, "durum": oneri.durum}
+
+
+@app.patch("/kayit/{kayit_id}")
+def kayit_itiraz_guncelle(
+    kayit_id: int,
+    istek: KayitItirazIstek,
+    session: Session = Depends(get_session),
+    eposta: str = Depends(gecerli_eposta),
+):
+    kayit = session.get(Kayit, kayit_id)
+    if kayit is None:
+        raise HTTPException(404, "kayit bulunamadi")
+
+    tarama = session.get(Tarama, kayit.tarama_id) if kayit.tarama_id else None
+    kullanici = session.get(Kullanici, tarama.kullanici_id) if tarama else None
+    if kullanici is None or kullanici.eposta != eposta:
+        raise HTTPException(403, "bu kayit sana ait degil")
+
+    kayit.itiraz_edildi = istek.itiraz_edildi
+    session.add(kayit)
+    session.commit()
+    return {"id": kayit.id, "itiraz_edildi": kayit.itiraz_edildi}
 
 
 app.mount("/", StaticFiles(directory="frontend", html=True), name="frontend")

@@ -39,6 +39,12 @@ class TovbeDurumIstek(BaseModel):
     durum: str
 
 
+class KayitItirazIstek(BaseModel):
+    """PATCH /kayit/{id} girdisi — tablo değil."""
+
+    itiraz_edildi: bool
+
+
 class Kullanici(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     eposta: Optional[str] = None
@@ -84,6 +90,8 @@ class Kayit(SQLModel, table=True):
     eslesme: Optional[str] = None
     # LLM'in duygu/dogruluk/risk/eslesme etiketlerini neden verdigine dair kisa gerekce
     gerekce: Optional[str] = None
+    # Kullanici "bu etiket yanlis" dedi mi (LLM etiketleme hatasi bildirimi)
+    itiraz_edildi: bool = False
 
 
 class DogrulamaKodu(SQLModel, table=True):
