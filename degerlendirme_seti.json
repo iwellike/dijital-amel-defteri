@@ -1,0 +1,13 @@
+{
+  "_talimat": "Her kayit icin 'baslik'/'url' alanina bakip gercek degeri sen (insan) yaz: dogruluk=dogru|yanlis|supheli, risk=veri_ifsasi|itibar|eski_icerik|yok, eslesme=yuksek|dusuk|belirsiz. Bilmiyorsan null birak, o alan o kayit icin sayilmaz. Sonra: python -m backend.degerlendirme",
+  "kayitlar": [
+    {"kayit_id": 151, "baslik": "Melike Tıkır (meliketikir012) - Profile | Pinterest", "dogruluk": null, "risk": null, "eslesme": null},
+    {"kayit_id": 152, "baslik": "MELİKE TIKIR: life, work and achievements · iintroo", "dogruluk": null, "risk": null, "eslesme": null},
+    {"kayit_id": 153, "baslik": "Türkiye Hokey Federasyonu | MELİKE TIKIR", "dogruluk": null, "risk": null, "eslesme": null},
+    {"kayit_id": 154, "baslik": "instagram: @meliketikir", "dogruluk": null, "risk": null, "eslesme": null},
+    {"kayit_id": 155, "baslik": "instagram: @mtikir", "dogruluk": null, "risk": null, "eslesme": null},
+    {"kayit_id": 156, "baslik": "github: @meliketikir", "dogruluk": null, "risk": null, "eslesme": null},
+    {"kayit_id": 157, "baslik": "instagram: @melike.t", "dogruluk": null, "risk": null, "eslesme": null},
+    {"kayit_id": 158, "baslik": "x: @mtikir", "dogruluk": null, "risk": null, "eslesme": null}
+  ]
+}
