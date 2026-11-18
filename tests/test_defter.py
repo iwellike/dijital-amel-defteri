@@ -1,5 +1,6 @@
 from backend.models import Kayit
 from backend.modules import defter
+from backend.modules.defter import _ek_bilgi_sinyali, risk_skoru
 
 
 def test_tek_kaydin_etiketleme_hatasi_digerlerini_dusurmez(monkeypatch):
@@ -38,3 +39,21 @@ def test_eslesme_guvenine_gore_siralanir(monkeypatch):
     sonuc = defter.defter_cikar([zayif, guclu, orta], ad="Test Kisi")
 
     assert [k.baslik for k in sonuc["kayitlar"]] == ["guclu", "orta", "zayif"]
+
+
+def test_risk_skoru_dusuk_eslesmeli_kaydi_saymaz():
+    """Gercek bug: eslesme='dusuk' (muhtemelen baskasina ait) kayit da skora giriyordu -
+    baskasinin icerigi kullanicinin riskini sisiyordu."""
+    kendisi = Kayit(kaynak="web", baslik="a", icerik="", risk="veri_ifsasi", eslesme="yuksek")
+    baskasi = Kayit(kaynak="web", baslik="b", icerik="", risk="veri_ifsasi", eslesme="dusuk")
+
+    assert risk_skoru([kendisi]) == 100
+    assert risk_skoru([kendisi, baskasi]) == 100  # baskasinin yuksek riski skoru degistirmemeli
+    assert risk_skoru([baskasi]) == 0  # sadece baskasina ait kayit varsa skor 0
+
+
+def test_ek_bilgi_sinyali_icerikte_gecen_kelimeyi_bulur():
+    assert _ek_bilgi_sinyali(None, "herhangi bir icerik") == "(ek bilgi verilmedi)"
+    assert "gecmiyor" in _ek_bilgi_sinyali("Ankara muhendis", "ilgisiz bir metin")
+    sinyal = _ek_bilgi_sinyali("Ankara muhendis", "Ankara'da yasayan bir yazilimci")
+    assert "ankara" in sinyal and "gecmiyor" not in sinyal
