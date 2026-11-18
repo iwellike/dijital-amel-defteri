@@ -1,6 +1,10 @@
 """Elle etiketlenmiş küçük pilot küme ile LLM etiketlerinin doğruluğunu ölçer.
 
-Kullanım: python -m backend.degerlendirme [pilot_kume.json]
+Kullanım:
+  python -m backend.degerlendirme [pilot_kume.json]              -> rapor
+  python -m backend.degerlendirme pilot-ekle [pilot_kume.json]   -> kullanicilarin
+    "bu etiket yanlis" dedigi (itiraz_edildi) kayitlari pilot kumeye ekler (insan
+    etiketini bekleyen yeni satirlar olarak) - gercek bir geri bildirim dongusu.
 """
 import json
 import sys
@@ -60,14 +64,42 @@ def rapor_yazdir(sonuc: dict) -> None:
             print(f"  {sinif:12s} precision={m['precision']} recall={m['recall']} (n={m['n']})")
 
 
-if __name__ == "__main__":
-    yol = sys.argv[1] if len(sys.argv) > 1 else "degerlendirme_seti.json"
+def pilot_ekle(yol: str = "degerlendirme_seti.json") -> int:
+    """Kullanicinin 'bu etiket yanlis' dedigi (itiraz_edildi) kayitlari pilot kumeye
+    insan etiketini bekleyen yeni satirlar olarak ekler. Zaten kumede olan kayit_id'ler
+    tekrar eklenmez. Donus: eklenen kayit sayisi."""
     with open(yol, encoding="utf-8") as f:
-        dogru_etiketler = json.load(f)["kayitlar"]
+        veri = json.load(f)
+    mevcut_idler = {e["kayit_id"] for e in veri["kayitlar"]}
 
     with Session(engine) as session:
-        idler = [e["kayit_id"] for e in dogru_etiketler]
-        kayitlar = session.exec(select(Kayit).where(Kayit.id.in_(idler))).all()
-        kayitlar_by_id = {k.id: k for k in kayitlar}
+        itiraz_edilenler = session.exec(select(Kayit).where(Kayit.itiraz_edildi)).all()
 
-    rapor_yazdir(hesapla(dogru_etiketler, kayitlar_by_id))
+    eklenen = 0
+    for k in itiraz_edilenler:
+        if k.id in mevcut_idler:
+            continue
+        veri["kayitlar"].append({"kayit_id": k.id, "baslik": k.baslik, "dogruluk": None, "risk": None, "eslesme": None})
+        mevcut_idler.add(k.id)
+        eklenen += 1
+
+    with open(yol, "w", encoding="utf-8") as f:
+        json.dump(veri, f, ensure_ascii=False, indent=2)
+    return eklenen
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "pilot-ekle":
+        yol = sys.argv[2] if len(sys.argv) > 2 else "degerlendirme_seti.json"
+        print(f"{pilot_ekle(yol)} yeni kayit eklendi -> {yol} (etiketleyip tekrar calistir)")
+    else:
+        yol = sys.argv[1] if len(sys.argv) > 1 else "degerlendirme_seti.json"
+        with open(yol, encoding="utf-8") as f:
+            dogru_etiketler = json.load(f)["kayitlar"]
+
+        with Session(engine) as session:
+            idler = [e["kayit_id"] for e in dogru_etiketler]
+            kayitlar = session.exec(select(Kayit).where(Kayit.id.in_(idler))).all()
+            kayitlar_by_id = {k.id: k for k in kayitlar}
+
+        rapor_yazdir(hesapla(dogru_etiketler, kayitlar_by_id))
