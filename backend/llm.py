@@ -1,18 +1,22 @@
-"""Tek giriş noktası: sor(). Sağlayıcı .env'deki LLM_SAGLAYICI ile seçilir.
+"""Tek giriş noktası: sor(). Sağlayıcı .env'deki LLM_SAGLAYICI ile seçilir
+(veya çağıran taraf sor()/sor_json()'a saglayici= vererek üzerine yazar).
 
 ollama  -> yerel, ücretsiz, veri bilgisayardan çıkmaz
 gemini  -> ücretsiz katman var (Flash / Flash-Lite); ücretsiz katmanda veriler
            Google tarafından ürün geliştirmede kullanılır -> gerçek kişi verisi gönderme
+groq    -> ücretsiz katman var, çok hızlı, açık modeller (Llama) - GROQ_API_KEY gerekir
 claude  -> ücretli
 """
 import json
 import os
+import time
 
 import httpx
 
 VARSAYILAN_MODEL = {
     "ollama": "qwen2.5:7b",
     "gemini": "gemini-3.5-flash-lite",
+    "groq": "openai/gpt-oss-20b",
     # Haiku: kisa siniflandirma/etiketleme (eslesme karari) icin yeterli, en ucuz model
     "claude": "claude-haiku-4-5",
 }
@@ -51,21 +55,53 @@ def _claude(prompt: str, model: str) -> str:
     return next(b.text for b in cevap.content if b.type == "text")
 
 
-SAGLAYICILAR = {"ollama": _ollama, "gemini": _gemini, "claude": _claude}
+def _groq(prompt: str, model: str) -> str:
+    # Groq'un REST API'si OpenAI ile ayni sekilde (chat/completions) - yeni bir
+    # bagimlilik eklemeye gerek yok, mevcut httpx yeterli.
+    anahtar = os.getenv("GROQ_API_KEY")
+    if not anahtar:
+        raise RuntimeError("GROQ_API_KEY tanimli degil")
+    yanit = httpx.post(
+        "https://api.groq.com/openai/v1/chat/completions",
+        headers={"Authorization": f"Bearer {anahtar}"},
+        json={"model": model, "messages": [{"role": "user", "content": prompt}]},
+        timeout=60,
+    )
+    yanit.raise_for_status()
+    return yanit.json()["choices"][0]["message"]["content"]
+
+
+SAGLAYICILAR = {"ollama": _ollama, "gemini": _gemini, "groq": _groq, "claude": _claude}
+
+
+def _kota_asimi_mi(e: Exception) -> bool:
+    """Saglayicilar kota/dakika sinirini farkli sekillerde bildiriyor (httpx 429, Anthropic
+    RateLimitError, Gemini'nin kendi RESOURCE_EXHAUSTED metni) - tek bir yerden tani."""
+    kod = getattr(getattr(e, "response", None), "status_code", None)
+    return kod == 429 or "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e)
 
 
 def sor(prompt: str, saglayici: str | None = None) -> str:
-    """saglayici verilmezse .env'deki LLM_SAGLAYICI kullanılır."""
+    """saglayici verilmezse .env'deki LLM_SAGLAYICI kullanılır. Ucretsiz katmanlarin
+    dakikalik kota siniri kisa surede acildigi icin kota hatasinda bir kere bekleyip
+    tekrar denenir; bu bile basarisiz olursa (ya da baska bir hata ise) yukari firlatilir."""
     if saglayici is None:
         saglayici = os.getenv("LLM_SAGLAYICI", "ollama")
         model = os.getenv("LLM_MODEL") or VARSAYILAN_MODEL[saglayici]
     else:
         model = VARSAYILAN_MODEL[saglayici]
-    return SAGLAYICILAR[saglayici](prompt, model)
+    fonksiyon = SAGLAYICILAR[saglayici]
+    try:
+        return fonksiyon(prompt, model)
+    except Exception as e:
+        if not _kota_asimi_mi(e):
+            raise
+        time.sleep(5)
+        return fonksiyon(prompt, model)
 
 
-def sor_json(prompt: str) -> dict:
-    metin = sor(prompt + "\n\nSadece geçerli JSON döndür, başka bir şey yazma.")
+def sor_json(prompt: str, saglayici: str | None = None) -> dict:
+    metin = sor(prompt + "\n\nSadece geçerli JSON döndür, başka bir şey yazma.", saglayici)
     metin = metin.strip().removeprefix("```json").removeprefix("```").removesuffix("```")
     veri = json.loads(metin)
     if isinstance(veri, list) and len(veri) == 1:

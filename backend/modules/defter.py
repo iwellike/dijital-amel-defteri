@@ -1,5 +1,7 @@
 """Modül 2 — Amel Defteri Analizi."""
+import os
 import re
+from collections import Counter
 
 from backend.llm import sor_json
 from backend.models import Kayit
@@ -35,6 +37,12 @@ GECERLI_DEGERLER = {
     "eslesme": {"yuksek", "dusuk", "belirsiz"},
 }
 GEREKCE_MAX_UZUNLUK = 240
+# eslesme'de anlasmazlik oldugunda cogunluk degil en temkinli oy kazanir (dusuk > belirsiz >
+# yuksek) - yanlis kisiyi "yuksek" diye gostermek, dogru kisiyi atlamaktan daha kotu bir hata
+# (bkz. tarayici.py'deki supheli=True degisikligi, ayni mantik). Kucuk test setinde Gemini ve
+# Claude'un ayni yonde (asiri "yuksek") hata yaptigi, Groq'un tek basina dogru supheciliginin
+# cogunlukla ezildigi gorulmustu.
+ESLESME_ONCELIK = {"dusuk": 0, "belirsiz": 1, "yuksek": 2}
 
 
 def _ek_bilgi_sinyali(ek_bilgi: str | None, icerik: str) -> str:
@@ -51,6 +59,35 @@ def _ek_bilgi_sinyali(ek_bilgi: str | None, icerik: str) -> str:
     return f"ek bilgideki şu kelime(ler) icerikte geciyor: {', '.join(bulunan)}"
 
 
+def _ortak_karar(etiketler: list[dict]) -> dict:
+    """Birden fazla modelin etiketleri arasindan her alan icin cogunluk oyu secer
+    (kategorik alanlarda tek modelin hatasi digerleriyle ezilir). gerekce icin ilk
+    gecerli modelin metni kullanilir - serbest metinde oylama anlamsiz."""
+    sonuc: dict = {}
+    for alan, gecerli in GECERLI_DEGERLER.items():
+        oylar = [e.get(alan) for e in etiketler if e.get(alan) in gecerli]
+        if not oylar:
+            continue
+        if alan == "eslesme":
+            sonuc[alan] = min(oylar, key=lambda o: ESLESME_ONCELIK[o])
+        else:
+            sonuc[alan] = Counter(oylar).most_common(1)[0][0]
+    sonuc["gerekce"] = next((e.get("gerekce") for e in etiketler if isinstance(e.get("gerekce"), str)), None)
+    return sonuc
+
+
+def _hemfikir_mi(etiketler: list[dict]) -> bool:
+    """1'den az etiket varsa (karsilastirilacak ikinci gorus yok) hemfikir sayilir.
+    2+ etiket varsa her alanda ayni degeri vermis olmalilar."""
+    if len(etiketler) < 2:
+        return True
+    for alan, gecerli in GECERLI_DEGERLER.items():
+        degerler = {e.get(alan) for e in etiketler if e.get(alan) in gecerli}
+        if len(degerler) > 1:
+            return False
+    return True
+
+
 def etiketle(kayit: Kayit, ad: str, ek_bilgi: str | None = None) -> Kayit:
     # Bu sadece ek bir ipucu - asil karari kaydin icerigi belirlemeli. Ozellikle tahminle
     # bulunan kayitlarda icerik baskasina ait oldugunu acikca gosteriyorsa (farkli isim gibi)
@@ -61,22 +98,46 @@ def etiketle(kayit: Kayit, ad: str, ek_bilgi: str | None = None) -> Kayit:
         if not kayit.supheli
         else "yalnızca kullanıcı adı tahminiyle - profilin gerçekten bu kişiye mi ait olduğunu içerikten kontrol et"
     )
-    etiket = sor_json(
-        PROMPT.format(
-            ad=ad,
-            ek_bilgi=ek_bilgi or "(verilmedi)",
-            ek_bilgi_sinyali=_ek_bilgi_sinyali(ek_bilgi, kayit.icerik),
-            kesinlik=kesinlik,
-            icerik=kayit.icerik,
-        )
+    prompt = PROMPT.format(
+        ad=ad,
+        ek_bilgi=ek_bilgi or "(verilmedi)",
+        ek_bilgi_sinyali=_ek_bilgi_sinyali(ek_bilgi, kayit.icerik),
+        kesinlik=kesinlik,
+        icerik=kayit.icerik,
     )
+    # Maliyeti minimumda tutmak icin once ucretsiz modellere soruluyor (LLM_ETIKETLEME_UCRETSIZ,
+    # varsayilan gemini+groq). Ikisi hemfikirse Claude'a hic gidilmiyor - sadece anlasamazlarsa
+    # (ya da hicbiri calismadiysa) ucretli hakem (LLM_ETIKETLEME_HAKEM, varsayilan claude)
+    # devreye girip 3. oy olarak beraberligi bozuyor.
+    ucretsiz = [s.strip() for s in os.getenv("LLM_ETIKETLEME_UCRETSIZ", "gemini,groq").split(",") if s.strip()]
+    hakem = os.getenv("LLM_ETIKETLEME_HAKEM", "claude")
+    etiketler = []
+    oy_verenler = []  # hangi saglayicilar basariyla oy verdi - seffaflik icin gerekceye eklenir
+    for s in ucretsiz:
+        try:
+            etiketler.append(sor_json(prompt, saglayici=s))
+            oy_verenler.append(s)
+        except Exception as e:  # anahtar yoksa / kota dolduysa diger modellerle devam
+            print(f"[etiketle] {s} atlandı: {e}")
+    hakem_cagrildi = not etiketler or not _hemfikir_mi(etiketler)
+    if hakem_cagrildi:
+        try:
+            etiketler.append(sor_json(prompt, saglayici=hakem))
+            oy_verenler.append(f"{hakem} (hakem)")
+        except Exception as e:
+            print(f"[etiketle] {hakem} atlandı: {e}")
+    if not etiketler:
+        return kayit
+
+    etiket = _ortak_karar(etiketler)
     for alan, gecerli in GECERLI_DEGERLER.items():
         deger = etiket.get(alan)
         if deger in gecerli:
             setattr(kayit, alan, deger)
     gerekce = etiket.get("gerekce")
     if isinstance(gerekce, str):
-        kayit.gerekce = gerekce.strip()[:GEREKCE_MAX_UZUNLUK]
+        oy_notu = f" [oy: {', '.join(oy_verenler)}]" if oy_verenler else ""
+        kayit.gerekce = gerekce.strip()[: GEREKCE_MAX_UZUNLUK - len(oy_notu)] + oy_notu
     return kayit
 
 
