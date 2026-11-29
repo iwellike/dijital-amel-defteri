@@ -129,12 +129,48 @@ function renderProfil() {
         <input id="profil-adlar-input" placeholder="kullanici_adi">
       </div>
       <div style="height:1.1rem;"></div>
-      <label class="field-label" for="profil-ek-bilgi">Ek bilgi <span style="color:var(--ink-faint);">(zorunlu — aynı isimli başkalarından ayırt eder)</span></label>
-      <input class="field" id="profil-ek-bilgi" placeholder="Örn: şehir, meslek, okul/işyeri...">
+      <label class="field-label">Okul <span style="color:var(--ink-faint);">(zorunlu — aynı isimli başkalarından ayırt eder)</span></label>
+      <div class="grid2" style="display:grid;grid-template-columns:1fr 1fr;gap:.6rem;">
+        <select class="field" id="profil-il"><option value="">İl seç…</option></select>
+        <select class="field" id="profil-universite" disabled><option value="">Önce il seç</option></select>
+      </div>
+      <div style="height:.6rem;"></div>
+      <select class="field" id="profil-bolum" disabled><option value="">Önce üniversite seç</option></select>
+      <div style="height:1.1rem;"></div>
+      <label class="field-label" for="profil-meslek">Meslek <span style="color:var(--ink-faint);">(isteğe bağlı)</span></label>
+      <input class="field" id="profil-meslek" placeholder="Örn: yazılım mühendisi, öğretmen...">
       <button class="btn block" id="profil-basla" style="margin-top:1.4rem;">Taramayı başlat</button>
       <p class="error" id="profil-hata" hidden></p>
     </div>
   `;
+
+  let universiteVerisi = null;
+  const ilSelect = document.getElementById('profil-il');
+  const universiteSelect = document.getElementById('profil-universite');
+  const bolumSelect = document.getElementById('profil-bolum');
+
+  api('/universiteler').then((veri) => {
+    universiteVerisi = veri;
+    for (const il of veri.iller) {
+      ilSelect.innerHTML += `<option value="${escapeHtml(il)}">${escapeHtml(il)}</option>`;
+    }
+  }).catch(() => { /* veri gelmezse okul alanlari bos/pasif kalir, kullanici meslekle devam edebilir */ });
+
+  ilSelect.addEventListener('change', () => {
+    const universiteler = (universiteVerisi?.universiteler[ilSelect.value]) || [];
+    universiteSelect.innerHTML = '<option value="">Üniversite seç…</option>' +
+      universiteler.map((u) => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.ad)}</option>`).join('');
+    universiteSelect.disabled = !ilSelect.value;
+    bolumSelect.innerHTML = '<option value="">Önce üniversite seç</option>';
+    bolumSelect.disabled = true;
+  });
+
+  universiteSelect.addEventListener('change', () => {
+    const bolumler = (universiteVerisi?.bolumler[universiteSelect.value]) || [];
+    bolumSelect.innerHTML = '<option value="">Bölüm seç…</option>' +
+      bolumler.map((b) => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
+    bolumSelect.disabled = !universiteSelect.value;
+  });
 
   const adlar = [];
   const chipbox = document.getElementById('profil-chipbox');
@@ -165,8 +201,16 @@ function renderProfil() {
     const hata = document.getElementById('profil-hata');
     hata.hidden = true;
     if (!ad_soyad) { hata.textContent = 'Ad soyad gir.'; hata.hidden = false; return; }
-    const ek_bilgi = document.getElementById('profil-ek-bilgi').value.trim();
-    if (!ek_bilgi) { hata.textContent = 'Ek bilgi gir — aynı isimli başkalarından seni ayırt etmek için gerekli.'; hata.hidden = false; return; }
+    const ilAdi = ilSelect.value;
+    const universiteAdi = universiteSelect.selectedOptions[0]?.textContent || '';
+    const bolumAdi = bolumSelect.value;
+    const meslek = document.getElementById('profil-meslek').value.trim();
+    if (!ilAdi || !universiteSelect.value || !bolumAdi) {
+      hata.textContent = 'Okul (il + üniversite + bölüm) zorunlu — aynı isimli başkalarından seni ayırt etmek için gerekli.';
+      hata.hidden = false;
+      return;
+    }
+    const ek_bilgi = `İl: ${ilAdi}, Üniversite: ${universiteAdi}, Bölüm: ${bolumAdi}` + (meslek ? `, Meslek: ${meslek}` : '');
     try {
       const r = await api('/tarama', { method: 'POST', body: { ad_soyad, kullanici_adlari: adlar, eposta: state.eposta, ek_bilgi } });
       location.hash = `#/ilerleme/${r.tarama_id}`;
@@ -288,9 +332,17 @@ async function renderDefterim(id) {
       </div>`;
   }
 
+  let gizliGoster = false;
+
   function draw() {
     const listelenen = t.kayitlar.filter((k) => (filtreKaynak === 'tumu' || k.kaynak === filtreKaynak) && (filtreRisk === 'tumu' || k.risk === filtreRisk));
-    document.getElementById('timeline').innerHTML = listelenen.length ? listelenen.map(kayitHtml).join('') : `<p class="empty">Bu filtreye uyan kayıt yok.</p>`;
+    const gosterilen = listelenen.filter((k) => k.eslesme !== 'dusuk');
+    const gizli = listelenen.filter((k) => k.eslesme === 'dusuk');
+    const govde = gosterilen.length ? gosterilen.map(kayitHtml).join('') : (gizli.length ? '' : `<p class="empty">Bu filtreye uyan kayıt yok.</p>`);
+    const gizliBlok = gizli.length
+      ? `<button class="btn secondary small gizli-toggle no-print" style="margin-top:1rem;">${gizliGoster ? 'Benzer isimli hesapları gizle' : `${gizli.length} benzer isimli hesap gizlendi (göster)`}</button>${gizliGoster ? gizli.map(kayitHtml).join('') : ''}`
+      : '';
+    document.getElementById('timeline').innerHTML = govde + gizliBlok;
   }
 
   document.getElementById('filtre-kaynak').addEventListener('click', (e) => {
@@ -309,6 +361,11 @@ async function renderDefterim(id) {
   document.querySelector('.yazdir').addEventListener('click', () => window.print());
 
   document.getElementById('timeline').addEventListener('click', async (e) => {
+    if (e.target.classList.contains('gizli-toggle')) {
+      gizliGoster = !gizliGoster;
+      draw();
+      return;
+    }
     if (!e.target.classList.contains('itiraz')) return;
     const card = e.target.closest('.entry');
     const kayitId = card.dataset.id;
@@ -485,6 +542,47 @@ async function renderKarsilastirma(idA, idB) {
   `;
 }
 
+// ---------- Ekran 7: Değerlendirme (sadece admin) ----------
+function oranBari(etiket, oran, n) {
+  const yuzde = oran == null ? 0 : Math.round(oran * 100);
+  return `
+    <div class="oran-satir">
+      <span class="oran-etiket">${escapeHtml(etiket)} <span class="mono" style="color:var(--ink-faint);">(n=${n})</span></span>
+      <div class="oran-bar"><span style="width:${yuzde}%;"></span></div>
+      <span class="oran-deger mono">${oran == null ? '—' : yuzde + '%'}</span>
+    </div>`;
+}
+
+async function renderDegerlendirme() {
+  app.innerHTML = `<div class="loading">Yükleniyor…</div>`;
+  let veri;
+  try { veri = await api('/degerlendirme'); } catch (e) { app.innerHTML = `<p class="error">${escapeHtml(e.message)}</p>`; return; }
+
+  const alanlar = Object.entries(veri.alanlar || {});
+  app.innerHTML = `
+    <span class="eyebrow">Değerlendirme</span>
+    <h1 style="margin-top:.4rem;">LLM etiketleme doğruluğu.</h1>
+    <p class="lede">Elle etiketlenmiş pilot küme ile karşılaştırma (degerlendirme_seti.json).</p>
+    <div id="degerlendirme-alanlar" style="margin-top:1rem;"></div>
+  `;
+
+  const kutu = document.getElementById('degerlendirme-alanlar');
+  if (!alanlar.length || alanlar.every(([, v]) => v.n === 0)) {
+    kutu.innerHTML = `<p class="empty">Pilot küme henüz etiketlenmemiş (tüm değerler null) — doldurup tekrar bak.</p>`;
+    return;
+  }
+  kutu.innerHTML = alanlar.map(([alan, v]) => `
+    <div class="card" style="margin-bottom:1rem;">
+      <h3 style="margin:0 0 .6rem;">${escapeHtml(alan)}</h3>
+      ${oranBari('Genel doğruluk', v.dogruluk_orani, v.n)}
+      ${Object.entries(v.siniflar).map(([sinif, m]) => `
+        ${oranBari(sinif + ' · precision', m.precision, m.n)}
+        ${oranBari(sinif + ' · recall', m.recall, m.n)}
+      `).join('')}
+    </div>
+  `).join('');
+}
+
 // ---------- Router ----------
 async function route() {
   clearInterval(activeTimer);
@@ -504,6 +602,7 @@ async function route() {
   if (screen === 'defterim') return renderDefterim(p1);
   if (screen === 'tovbe') return renderTovbe(p1);
   if (screen === 'gecmis') return renderGecmis();
+  if (screen === 'degerlendirme') return renderDegerlendirme();
   return renderProfil();
 }
 

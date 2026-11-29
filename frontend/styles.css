@@ -136,6 +136,13 @@ button { font-family: inherit; }
 .score-bar span { display: block; height: 100%; }
 .score-notice { font-size: .82rem; color: var(--ink-faint); margin-bottom: 1rem; }
 
+/* ---- degerlendirme oran bari ---- */
+.oran-satir { display: grid; grid-template-columns: 11rem 1fr 3rem; align-items: center; gap: .6rem; margin-bottom: .45rem; }
+.oran-etiket { font-size: .82rem; }
+.oran-bar { height: 5px; background: var(--line-soft); border-radius: 2px; overflow: hidden; }
+.oran-bar span { display: block; height: 100%; background: var(--accent); }
+.oran-deger { font-size: .78rem; color: var(--ink-soft); text-align: right; }
+
 /* ---- filters ---- */
 .filters { display: flex; gap: .4rem; margin-bottom: 1.3rem; flex-wrap: wrap; }
 .filters .group { display: flex; gap: .3rem; flex-wrap: wrap; }

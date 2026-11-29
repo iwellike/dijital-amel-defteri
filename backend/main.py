@@ -1,3 +1,5 @@
+import json
+import os
 from datetime import datetime, timedelta, timezone
 
 from dotenv import load_dotenv
@@ -5,6 +7,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from fastapi import BackgroundTasks, Cookie, Depends, FastAPI, HTTPException, Response  # noqa: E402
+from fastapi.responses import FileResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
@@ -20,6 +23,7 @@ from backend.models import (  # noqa: E402
     TovbeDurumIstek,
     TovbeOnerisi,
 )
+from backend.degerlendirme import hesapla as degerlendirme_hesapla  # noqa: E402
 from backend.modules import kimlik  # noqa: E402
 from backend.modules.defter import defter_cikar  # noqa: E402
 from backend.modules.defter import risk_skoru as hesapla_risk_skoru  # noqa: E402
@@ -34,6 +38,15 @@ TARAMA_BEKLEME = timedelta(minutes=5)  # kullanici basina ardisik tarama sinirla
 
 def _ayni_isim(a: str, b: str) -> bool:
     return a.strip().casefold() == b.strip().casefold()
+
+
+@app.get("/universiteler")
+def universiteler():
+    # Il -> universite -> bolum verisi (YOK Atlas kaynakli, kaynak: github.com/UmutSimsek22/whichuni).
+    # Giris gerektirmez - herkese acik referans veri, kimlikle ilgisi yok.
+    return FileResponse("backend/data/universiteler.json", media_type="application/json")
+
+
 
 
 @app.post("/giris")
@@ -70,6 +83,22 @@ def gecerli_eposta(oturum: str | None = Cookie(default=None), session: Session =
     if eposta is None:
         raise HTTPException(401, "giris yapilmamis veya oturum gecersiz")
     return eposta
+
+
+@app.get("/degerlendirme")
+def degerlendirme_sonucu(session: Session = Depends(get_session), eposta: str = Depends(gecerli_eposta)):
+    # Pilot kumedeki kayitlar baska kullanicilarin taramalarina ait olabilir - sadece admin gorur.
+    if eposta != os.getenv("ADMIN_EPOSTA"):
+        raise HTTPException(403, "bu rapor sadece admin icin")
+    yol = "degerlendirme_seti.json"
+    if not os.path.exists(yol):
+        return {"alanlar": {}}
+    with open(yol, encoding="utf-8") as f:
+        dogru_etiketler = json.load(f)["kayitlar"]
+    idler = [e["kayit_id"] for e in dogru_etiketler]
+    kayitlar = session.exec(select(Kayit).where(Kayit.id.in_(idler))).all() if idler else []
+    kayitlar_by_id = {k.id: k for k in kayitlar}
+    return {"alanlar": degerlendirme_hesapla(dogru_etiketler, kayitlar_by_id)}
 
 
 @app.get("/ben")
@@ -142,32 +171,39 @@ def tarama_baslat(
         # (bkz. defter.py etiketle) - LLM'e verecek hicbir ayirt edici sinyal olmuyor.
         raise HTTPException(400, "ek bilgi gerekli - seni ayni isimli baskalarindan ayirt eder (sehir, meslek, okul...)")
 
-    kullanici = session.exec(select(Kullanici).where(Kullanici.eposta == eposta)).first()
+    is_admin = eposta == os.getenv("ADMIN_EPOSTA")
+    # Eposta sahipligi dogrulanmis olsa da ad-soyad'i epostaya baglamak gerekiyor: yoksa kendi
+    # epostanla baskasinin adina tarama baslatip (HIBP/Holehe/eposta-tahmini gibi) KENDI eposta
+    # sinyallerinin baskasinin raporunda cikmasina sebep olabilirsin. Ayni epostayla AD_LIMIT
+    # kadar farkli isim denenebilir (ayni kisi farkli yazim/kullanici denemek isteyebilir) -
+    # sinirsiz degil, kotuye kullanimi (baskalarinin raporunu toplama) engeller.
+    AD_LIMIT = 3
+    mevcut_kullanicilar = session.exec(select(Kullanici).where(Kullanici.eposta == eposta)).all()
+    kullanici = next((k for k in mevcut_kullanicilar if _ayni_isim(k.ad_soyad, kisi.ad_soyad)), None)
+
     if kullanici is None:
+        if not is_admin and len(mevcut_kullanicilar) >= AD_LIMIT:
+            raise HTTPException(
+                403,
+                f"bu epostayla en fazla {AD_LIMIT} farkli isim denenebilir - lutfen sik kullanma",
+            )
         kullanici = Kullanici(eposta=kisi.eposta, ad_soyad=kisi.ad_soyad, kullanici_adlari=kisi.kullanici_adlari)
         session.add(kullanici)
         session.commit()
     else:
-        if not _ayni_isim(kullanici.ad_soyad, kisi.ad_soyad):
-            # Eposta sahipligi dogrulanmis olsa da ad-soyad bu epostaya ilk taramada baglaniyor:
-            # yoksa kendi epostanla baskasinin adina tarama baslatip (HIBP/Holehe/eposta-tahmini
-            # gibi) KENDI eposta sinyallerinin baskasinin raporunda cikmasina sebep olabilirsin.
-            raise HTTPException(
-                403,
-                "bu eposta zaten baska bir ad-soyad ile kayitli - "
-                "eposta kendine ait olsa da baskasinin adina tarama baslatamazsin",
-            )
         kullanici.kullanici_adlari = kisi.kullanici_adlari
         session.add(kullanici)
         session.commit()
 
+    if not is_admin:
+        kullanici_idleri = [k.id for k in mevcut_kullanicilar] + [kullanici.id]
         son_tarama = session.exec(
-            select(Tarama).where(Tarama.kullanici_id == kullanici.id).order_by(Tarama.tarih.desc())
+            select(Tarama).where(Tarama.kullanici_id.in_(kullanici_idleri)).order_by(Tarama.tarih.desc())
         ).first()
         if son_tarama and datetime.now(timezone.utc) - son_tarama.tarih < TARAMA_BEKLEME:
             raise HTTPException(
                 429,
-                f"cok sik tarama baslatildi, {int(TARAMA_BEKLEME.total_seconds() // 60)} dakika sonra tekrar dene",
+                f"cok sik tarama baslatildi, {int(TARAMA_BEKLEME.total_seconds() // 60)} dakika sonra tekrar dene - lutfen sik kullanma",
             )
 
     tarama = Tarama(kullanici_id=kullanici.id, durum="bekliyor")
@@ -213,12 +249,12 @@ def tarama_durumu(tarama_id: int, session: Session = Depends(get_session), epost
 
 @app.get("/tarama")
 def tarama_listesi(session: Session = Depends(get_session), eposta: str = Depends(gecerli_eposta)):
-    kullanici = session.exec(select(Kullanici).where(Kullanici.eposta == eposta)).first()
-    if kullanici is None:
+    kullanici_idleri = [k.id for k in session.exec(select(Kullanici).where(Kullanici.eposta == eposta)).all()]
+    if not kullanici_idleri:
         return []
 
     taramalar = session.exec(
-        select(Tarama).where(Tarama.kullanici_id == kullanici.id).order_by(Tarama.tarih.desc())
+        select(Tarama).where(Tarama.kullanici_id.in_(kullanici_idleri)).order_by(Tarama.tarih.desc())
     ).all()
     return [
         {
@@ -278,6 +314,13 @@ def kayit_itiraz_guncelle(
     session.add(kayit)
     session.commit()
     return {"id": kayit.id, "itiraz_edildi": kayit.itiraz_edildi}
+
+
+@app.get("/admin")
+def admin_sayfasi():
+    # ponytail: normal sayfayla aynı arayüz - ad-soyad kilidi backend'de ADMIN_EPOSTA'ya göre
+    # zaten kalkıyor (bkz. tarama_baslat), burada sadece ayrı/bookmarklanabilir bir giriş yolu var.
+    return FileResponse("frontend/index.html")
 
 
 app.mount("/", StaticFiles(directory="frontend", html=True), name="frontend")
