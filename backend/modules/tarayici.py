@@ -27,7 +27,9 @@ def _ad_soyad_geciyor_mu(baslik: str, ad_soyad: str) -> bool:
     return _turkce_kucuk(ad_soyad) in _turkce_kucuk(baslik)
 
 
-def _tavily_ara(kisi: Kisi, konu: str, kaynak: str, alan_kisiti: list[str] | None = None) -> list[Kayit]:
+def _tavily_ara(
+    kisi: Kisi, konu: str, kaynak: str, alan_kisiti: list[str] | None = None, supheli: bool = False
+) -> list[Kayit]:
     """Tavily ile arama (ayda 1.000 ücretsiz kredi, arama başına 1)."""
     if not os.getenv("TAVILY_API_KEY"):
         return []
@@ -37,12 +39,53 @@ def _tavily_ara(kisi: Kisi, konu: str, kaynak: str, alan_kisiti: list[str] | Non
     ekstra = {"include_domains": alan_kisiti} if alan_kisiti else {}
     sonuc = client.search(f'"{kisi.ad_soyad}"', topic=konu, max_results=10, **ekstra)
     return [
-        # ad-soyad TAM olarak baslikta geciyor (_ad_soyad_geciyor_mu) - tahmine dayali degil,
-        # bu yuzden supheli=False (varsayilan); zayif sinyal sadece kullanici adi tahmininde
-        Kayit(kaynak=kaynak, baslik=r["title"], icerik=r["content"], url=r["url"])
+        # ad-soyad baslikta GECMESI kimlik dogrulamasi degil, sadece isim eslesmesi - ayni
+        # isimli baska biri de cikabilir (ozellikle sosyal medya aramasinda). supheli caller'a
+        # birakilir; eslesme karari Modul 2'de (ek_bilgi ile) yapilir.
+        Kayit(kaynak=kaynak, baslik=r["title"], icerik=r["content"], url=r["url"], supheli=supheli)
         for r in sonuc["results"]
         if _ad_soyad_geciyor_mu(r["title"], kisi.ad_soyad)
     ]
+
+
+def _ek_bilgi_ile_ara(kisi: Kisi, konu: str = "general", kaynak: str = "web") -> list[Kayit]:
+    """Ek bilgi (universite/isveren/sehir vb. - ne verilmisse) ile ad-soyadi BIRLIKTE arar.
+    Bu kombinasyon tek basina ad-soyad aramasindan cok daha guclu bir kimlik sinyalidir: ornegin
+    kisinin calistigi universitenin kendi sayfasinda bir proje/duyuruda adinin gectigi bir sonuc,
+    ya da ek bilgiyle ilgili bir haber. Hem baslikta ad-soyad HEM icerikte en az bir ek_bilgi
+    kelimesi gecmesi sart - ama bu da kesin kanit degil (sayfa uzun/gurultuluyse kelime tesaduefen
+    gecebilir, ornegin bir sehir adi), supheli=True kalir; Modul 2'deki LLM asil eslesme kararini verir."""
+    ek_bilgi = (kisi.ek_bilgi or "").strip()
+    if not ek_bilgi or not os.getenv("TAVILY_API_KEY"):
+        return []
+    from tavily import TavilyClient
+
+    kelimeler = {k for k in re.split(r"\W+", ek_bilgi.lower()) if len(k) > 2}
+    if not kelimeler:
+        return []
+
+    client = TavilyClient(os.getenv("TAVILY_API_KEY"))
+    sonuc = client.search(f'"{kisi.ad_soyad}" {ek_bilgi}', topic=konu, max_results=10)
+    kayitlar = []
+    for r in sonuc["results"]:
+        if not _ad_soyad_geciyor_mu(r["title"], kisi.ad_soyad):
+            continue
+        metin = (r["title"] + " " + r["content"]).lower()
+        if not any(k in metin for k in kelimeler):
+            continue
+        kayitlar.append(Kayit(kaynak=kaynak, baslik=r["title"], icerik=r["content"], url=r["url"], supheli=True))
+    return kayitlar
+
+
+def _benzersiz(kayitlar: list[Kayit]) -> list[Kayit]:
+    gorulen_url: set[str] = set()
+    benzersiz = []
+    for k in kayitlar:
+        if k.url in gorulen_url:
+            continue
+        gorulen_url.add(k.url)
+        benzersiz.append(k)
+    return benzersiz
 
 
 SOSYAL_ARAMA_ALANLARI = [
@@ -52,7 +95,7 @@ SOSYAL_ARAMA_ALANLARI = [
 ]
 
 
-def _google_ara(kisi: Kisi, alan_kisiti: list[str]) -> list[Kayit]:
+def _google_ara(kisi: Kisi, alan_kisiti: list[str], kaynak: str = "sosyal") -> list[Kayit]:
     """Google Programmable Search (gunde 100 sorgu ucretsiz) - Tavily'nin aksine tirnakli
     sorguyu gercekten tam ifade eslesmesi olarak yorumluyor, bu yuzden daha az yanlis-pozitif verir."""
     anahtar = os.getenv("GOOGLE_API_KEY")
@@ -69,7 +112,9 @@ def _google_ara(kisi: Kisi, alan_kisiti: list[str]) -> list[Kayit]:
     )
     yanit.raise_for_status()
     return [
-        Kayit(kaynak="sosyal", baslik=r["title"], icerik=r.get("snippet", ""), url=r["link"])
+        # supheli=True: baslikta isim gecmesi kimlik dogrulamasi degil, ayni isimli baska
+        # birinin hesabi da cikabilir - eslesme karari Modul 2'de (ek_bilgi ile) yapilir.
+        Kayit(kaynak=kaynak, baslik=r["title"], icerik=r.get("snippet", ""), url=r["link"], supheli=True)
         for r in yanit.json().get("items", [])
         if _ad_soyad_geciyor_mu(r["title"], kisi.ad_soyad)
     ]
@@ -88,7 +133,7 @@ def _kullanici_adi_tahminleri(ad_soyad: str) -> list[str]:
     return [f"{ad}{soyad}", f"{ad}.{soyad}", f"{ad}_{soyad}", f"{ad}-{soyad}", f"{ad[0]}{soyad}", f"{ad}.{soyad[0]}"]
 
 
-def _serper_ara(kisi: Kisi, alan_kisiti: list[str]) -> list[Kayit]:
+def _serper_ara(kisi: Kisi, alan_kisiti: list[str], kaynak: str = "sosyal") -> list[Kayit]:
     """serper.dev (Google arama proxy'si, kayitta kart istemeden 2500 ucretsiz sorgu) -
     Google CSE'nin TRY billing on-odemesi yuzunden pasif kaldigi durumlarda yedek/alternatif."""
     anahtar = os.getenv("SERPER_API_KEY")
@@ -105,7 +150,9 @@ def _serper_ara(kisi: Kisi, alan_kisiti: list[str]) -> list[Kayit]:
     )
     yanit.raise_for_status()
     return [
-        Kayit(kaynak="sosyal", baslik=r["title"], icerik=r.get("snippet", ""), url=r["link"])
+        # supheli=True: baslikta isim gecmesi kimlik dogrulamasi degil, ayni isimli baska
+        # birinin hesabi da cikabilir - eslesme karari Modul 2'de (ek_bilgi ile) yapilir.
+        Kayit(kaynak=kaynak, baslik=r["title"], icerik=r.get("snippet", ""), url=r["link"], supheli=True)
         for r in yanit.json().get("organic", [])
         if _ad_soyad_geciyor_mu(r["title"], kisi.ad_soyad)
     ]
@@ -123,18 +170,32 @@ def sosyal_bul(kisi: Kisi) -> list[Kayit]:
         except Exception as e:
             print(f"[sosyal_bul] {kaynak_fn.__name__} atlandi: {e}")
     try:
-        kayitlar += _tavily_ara(kisi, "general", "sosyal", alan_kisiti=SOSYAL_ARAMA_ALANLARI)
+        kayitlar += _tavily_ara(kisi, "general", "sosyal", alan_kisiti=SOSYAL_ARAMA_ALANLARI, supheli=True)
     except Exception as e:
         print(f"[sosyal_bul] tavily atlandi: {e}")
     return kayitlar
 
 
 def web_ara(kisi: Kisi) -> list[Kayit]:
-    return _tavily_ara(kisi, "general", "web")
+    kayitlar = _tavily_ara(kisi, "general", "web") + _ek_bilgi_ile_ara(kisi, "general", "web")
+    return _benzersiz(kayitlar)
+
+
+HABER_ARAMA_ALANLARI = [
+    "haberler.com", "ensonhaber.com", "ntv.com.tr", "hurriyet.com.tr", "sabah.com.tr",
+    "milliyet.com.tr", "sozcu.com.tr", "cumhuriyet.com.tr", "cnnturk.com", "trthaber.com",
+    "haberturk.com", "aa.com.tr", "dha.com.tr", "iha.com.tr",
+]
 
 
 def haber_ara(kisi: Kisi) -> list[Kayit]:
-    return _tavily_ara(kisi, "news", "haber")
+    kayitlar = _tavily_ara(kisi, "news", "haber") + _ek_bilgi_ile_ara(kisi, "news", "haber")
+    for kaynak_fn in (_google_ara, _serper_ara):
+        try:
+            kayitlar += kaynak_fn(kisi, alan_kisiti=HABER_ARAMA_ALANLARI, kaynak="haber")
+        except Exception as e:  # kota/anahtar sorunu - diger kaynaklarla devam
+            print(f"[haber_ara] {kaynak_fn.__name__} atlandi: {e}")
+    return _benzersiz(kayitlar)
 
 
 PROFIL_URL = {
