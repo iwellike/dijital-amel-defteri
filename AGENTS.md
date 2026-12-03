@@ -4,6 +4,20 @@ Bu dosya tüm AI coding agent'ları (Claude Code, Codex CLI, GitHub Copilot vb.)
 Proje bağlamı (fikir, modüller, teknoloji, etik) `CLAUDE.md`'dedir; burada tekrarlanmaz.
 Bu dosya **nasıl çalışılacağını** tanımlar ve hibrit zeka iş akışı için tek doğruluk kaynağıdır.
 
+## ▶ Toplantı ve Karar Belleği (`specs/_MEETINGS/`)
+
+Danışman görüşmeleri, toplantılar, jüri/sergi geri bildirimleri ve transkriptleri yalnız
+`specs/_MEETINGS/` altında tutulur. Ayrıntılı kural ve şablon: `specs/_MEETINGS/README.md`.
+
+- **İsim:** `YYYY-MM-DD-HHMM-<kisa-aciklama>.{txt,docx,md}`; ham kayıt ve özet aynı taban adı taşır.
+- **Ham dosyaya dokunma:** transkript olduğu gibi kalır; agent yalnız `.md` özet yazar.
+- **Yeni kayıt geldiğinde agent:** (1) `.md` özeti şablona göre derler, (2) kararları ilgili yere
+  yansıtır — proje kapsamı/fikir → `CLAUDE.md`, çalışma kuralı → `AGENTS.md`, (3) aksiyonları
+  `TODO.md`'ye, açık soruları `TODO.md` → "Açık kararlar"a yazar, (4) README "Dizin" tablosuna satır
+  ekler, (5) `Prompt.md`/`WALKTHROUGH.md`'yi günceller. Transkriptte açıkça geçmeyen kararı yazmaz;
+  emin olmadığını "DOĞRULANACAK" diye işaretler.
+- **Gizlilik:** repo GitHub'da; üçüncü kişi verisi, gerçek tarama örnekleri, anahtarlar transkripte girmez.
+
 ## Hibrit Zeka Geliştirme İş Akışı (İnsan + AI Coding Agent)
 
 Proje, insanlar ile bir AI coding agent'ın iş bölümüyle geliştirilir. Bu bir bitirme

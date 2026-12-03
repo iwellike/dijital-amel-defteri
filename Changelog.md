@@ -7,6 +7,7 @@ Tüm önemli değişiklikler bu dosyada kronolojik olarak listelenir (en yeni ü
 ### Docs
 - Hibrit zeka takip standardı: `AGENTS.md`, `Prompt.md`, `TODO.md`, `WALKTHROUGH.md`, `Changelog.md`, `TEST.md`.
 - `CLAUDE.md`'ye çalışma kuralları için `AGENTS.md` yönlendirmesi.
+- `specs/_MEETINGS/README.md` — toplantı ve karar belleği (isimlendirme, özet şablonu, gizlilik); `AGENTS.md`'de ilgili bölüm.
 
 ### Added
 - `scripts/md-align-tables.py` — markdown tablo hizalayıcı (r-lab'dan).

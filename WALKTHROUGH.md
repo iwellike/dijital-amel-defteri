@@ -18,3 +18,16 @@ Her girdi: tarih — başlık; yapılan işlem, karar ve gerekçe, değişen dos
 - **Değişen dosyalar:** `AGENTS.md`, `Prompt.md`, `TODO.md`, `WALKTHROUGH.md`, `Changelog.md`, `TEST.md` (yeni);
   `scripts/md-align-tables.py` (r-lab'dan kopya); `CLAUDE.md` (yönlendirme bölümü).
 - **Doğrulama:** Kod değişmedi; testler bu oturumda koşulamadı (bkz. `TEST.md`).
+
+## 📅 2026-12-03 — Toplantı ve karar belleği (`specs/_MEETINGS/`)
+
+- **Yapılan işlem:** r-lab'daki toplantı arşivi deseni uyarlandı.
+- **Kararlar:**
+  1. Ham kayıt (`.txt`/`.docx`) değiştirilmez; agent aynı taban adla `.md` özet yazar. Gerekçe: ASR çıktısı
+     bozuk olabilir, yorum ile kaynak ayrı kalmalı.
+  2. r-lab'daki serbest adlandırma (`YYYY-MM-DD HH_MM başlık.txt`) yerine tek kalıp:
+     `YYYY-MM-DD-HHMM-<kisa-aciklama>`. Gerekçe: sıralanabilir, boşluksuz, ham+özet eşleşmesi kolay.
+  3. Toplantı kararı → `CLAUDE.md` (kapsam) / `AGENTS.md` (kural), aksiyon → `TODO.md` zinciri tanımlandı;
+     böylece `CLAUDE.md`'deki "AÇIK KARAR" gibi maddelerin kapanışı bir toplantı kaydına bağlanabilir.
+  4. Gizlilik kuralı eklendi (repo GitHub'da; üçüncü kişi verisi ve gerçek tarama örnekleri girmez).
+- **Değişen dosyalar:** `specs/_MEETINGS/README.md` (yeni), `AGENTS.md`, `Prompt.md`, `WALKTHROUGH.md`, `Changelog.md`, `TODO.md`.

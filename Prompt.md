@@ -32,3 +32,18 @@ Kural: istem birebir yazılır; yanıt, yapılanın özetidir. Bkz. `AGENTS.md`.
 * r-lab'a özgü kısımlar (GitHub Projects board, R motoru/CLI harness, Excel senaryo kaynağı, Stata) alınmadı.
 * Etik kapı kuralı eklendi; demo için kapatılan e-posta doğrulaması `TODO.md`'ye P0 geri alma maddesi olarak yazıldı.
 * `scripts/md-align-tables.py` (r-lab'dan) kopyalandı; `CLAUDE.md`'ye `AGENTS.md` yönlendirmesi eklendi.
+
+---
+
+## 📅 2026-12-03 (+03:00) — Nurettin Şenyer
+
+### 📥 Kullanıcı İstemi (Prompt):
+```text
+specs/_MEETINGS sistematigini de uret
+```
+
+### 📤 AI Yanıtı & Eylem Özeti:
+* r-lab `specs/_MEETINGS/` deseni (ham transkript + agent özeti `.md`) incelendi ve uyarlandı.
+* `specs/_MEETINGS/README.md`: isimlendirme, `.md` özet şablonu (özet/kararlar/aksiyonlar/açık sorular/ham alıntı), gizlilik kuralı, dizin tablosu.
+* `AGENTS.md`'ye "Toplantı ve Karar Belleği" bölümü: yeni kayıt geldiğinde agent'ın 5 adımı (özet → kararları `CLAUDE.md`/`AGENTS.md`'ye → aksiyonları `TODO.md`'ye → dizin → kayıt dosyaları).
+* Gerçek toplantı kaydı olmadığı için örnek/uydurma toplantı notu eklenmedi.
