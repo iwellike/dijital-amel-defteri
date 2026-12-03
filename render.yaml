@@ -38,3 +38,5 @@ services:
         sync: false
       - key: ADMIN_EPOSTA
         sync: false
+      - key: OTO_GIRIS_ANAHTARI
+        sync: false

@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from fastapi import BackgroundTasks, Cookie, Depends, FastAPI, HTTPException, Response  # noqa: E402
-from fastapi.responses import FileResponse  # noqa: E402
+from fastapi.responses import FileResponse, RedirectResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
@@ -63,6 +63,24 @@ def giris(istek: GirisIstek, yanit: Response, session: Session = Depends(get_ses
     except ValueError as e:
         raise HTTPException(429, str(e))
     return {"detay": "kod gonderildi"}
+
+
+@app.get("/oto-giris")
+def oto_giris(anahtar: str, session: Session = Depends(get_session)):
+    # ponytail: demo kolayligi icin gizli-link bypass - sadece anahtar dogruysa calisir,
+    # ADMIN_EPOSTA'yi herkese acmaz. Sergi sonrasi OTO_GIRIS_ANAHTARI env'ini kaldirarak kapatilabilir.
+    beklenen = os.getenv("OTO_GIRIS_ANAHTARI")
+    if not beklenen or anahtar != beklenen:
+        raise HTTPException(404)
+    token = kimlik.admin_oturum_ac(os.getenv("ADMIN_EPOSTA"), session)
+    if not token:
+        raise HTTPException(404)
+    yanit = RedirectResponse(url="/#/profil")
+    yanit.set_cookie(
+        "oturum", token, httponly=True, samesite="lax",
+        max_age=int(kimlik.OTURUM_GECERLILIK.total_seconds()),
+    )
+    return yanit
 
 
 @app.post("/dogrula")
