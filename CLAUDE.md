@@ -81,6 +81,12 @@ Araç başkasını fişlemek için kullanılmamalı. Arama yalnızca kullanıcı
 - Ollama (etiketleme + tövbe taslağı, varsayılan `LLM_SAGLAYICI`): yerel, ücretsiz, limitsiz.
 - Hiçbir anahtar faturalandırmalı (billing açık) Google Cloud hesabına bağlı değilse, kota aşımı sadece hata/atlama ile sonuçlanır - otomatik ücretlendirme olmaz.
 
+## Hibrit Zeka İş Akışı (İnsan + AI Coding Agent)
+Roller, oturum takip standardı (6 kanonik dosya: `AGENTS.md`, `Prompt.md`, `TODO.md`,
+`WALKTHROUGH.md`, `Changelog.md`, `TEST.md`), etik kapı ve `_Trash` kuralı **`AGENTS.md`**'de
+tanımlıdır — tek doğruluk kaynağı odur. Oturuma başlarken `TODO.md`'yi oku; oturum sonunda
+kanonik dosyaları güncelle.
+
 ## Çalışma kuralları
 - Kod sade ve minimal olsun; gereksiz soyutlama yok.
 - Rapor/araştırma için yalnızca kaynağı doğrulanmış bilgi yaz; doğrulanmamış noktaları "DOĞRULANACAK" diye işaretle.
