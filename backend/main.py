@@ -97,10 +97,13 @@ def dogrula(istek: DogrulaIstek, yanit: Response, session: Session = Depends(get
 
 
 def gecerli_eposta(oturum: str | None = Cookie(default=None), session: Session = Depends(get_session)) -> str:
-    eposta = kimlik.oturum_eposta(oturum, session) if oturum else None
-    if eposta is None:
-        raise HTTPException(401, "giris yapilmamis veya oturum gecersiz")
-    return eposta
+    # ponytail: demo icin eposta/OTP dogrulamasi gecici kapatildi - sergi oncesi
+    # eski haline (asagidaki yorumlu blok) geri donulecek.
+    return os.getenv("ADMIN_EPOSTA") or "demo@local"
+    # eposta = kimlik.oturum_eposta(oturum, session) if oturum else None
+    # if eposta is None:
+    #     raise HTTPException(401, "giris yapilmamis veya oturum gecersiz")
+    # return eposta
 
 
 @app.get("/degerlendirme")
