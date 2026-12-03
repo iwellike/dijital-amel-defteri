@@ -12,18 +12,36 @@ KVKK_DAYANAK = (
     "23.06.2020 tarih ve 2020/481 sayılı kararı (\"Unutulma Hakkı Rehberi\") uygulanıyor - ad-soyad "
     "aramasında çıkan, güncelliğini yitirmiş/orantısız sonuçların indeksten çıkarılması talep edilebilir."
 )
-HUKUKI_DAYANAK_GEREKEN = {"kaldirma_talebi", "arama_motoru"}
+HUKUKI_DAYANAK_GEREKEN = {"kaldirma_talebi", "arama_motoru", "llm_duzeltme"}
 
 # Gercek, dogrulanmis hedef bilgisi/baglanti (WebSearch ile dogrulandi, 2026-11-19).
 # LLM'e URL uretmesi birakilmaz (hallucinasyon riski) - taslaga sabit metin olarak eklenir.
 GOOGLE_KALDIRMA_FORMU = "https://support.google.com/websearch/contact/content_removal_form?hl=tr"
 INSTAGRAM_GIZLILIK_FORMU = "https://help.instagram.com/contact/504521742987441"
 
+# LLM'in kendi egitim/yanit verisindeki yanlis bilgiyi duzeltme kanallari - WebSearch ile
+# dogrulandi (2026-12-03). Saglayici kayit.baslik'taki "{saglayici}: ... kimdir?" onekinden okunur.
+LLM_DUZELTME_KANALLARI = {
+    "gemini": (
+        'Gemini yanıtının altındaki "Diğer (⋮)" menüsünden "Yasal sorunu bildir" (Report legal issue) '
+        "seçeneğini kullanın, veya Gemini Apps Yardım Merkezi üzerinden düzeltme talebi oluşturun: "
+        "https://support.google.com/gemini/answer/16279220"
+    ),
+    "claude": (
+        "Anthropic'e privacy@anthropic.com adresinden düzeltme talebi gönderin "
+        "(gerekirse dpo@anthropic.com adresini CC'leyin)."
+    ),
+}
+
 
 def _hedef_bilgisi(kayit: Kayit, aksiyon: str) -> str | None:
     """Taslagin nereye gonderilecegini belirten, LLM'den bagimsiz sabit bilgi."""
     if aksiyon == "arama_motoru":
         return f"Google'ın Unutulma Hakkı (Right to be Forgotten) kaldırma formu: {GOOGLE_KALDIRMA_FORMU}"
+    if aksiyon == "llm_duzeltme":
+        saglayici = (kayit.baslik or "").split(":", 1)[0].strip().lower()
+        kanal = LLM_DUZELTME_KANALLARI.get(saglayici)
+        return kanal or "Bu yapay zeka sağlayıcısı için doğrulanmış bir düzeltme kanalı [DOĞRULANACAK]."
     if aksiyon == "kaldirma_talebi":
         if "instagram.com" in (kayit.url or ""):
             return f"Instagram gizlilik ihlali bildirme formu: {INSTAGRAM_GIZLILIK_FORMU}"
@@ -35,7 +53,11 @@ def aksiyon_sec(kayit: Kayit) -> str | None:
     if kayit.risk == "veri_ifsasi":
         return "kaldirma_talebi"
     if kayit.dogruluk == "yanlis":
-        return "anti_seo" if kayit.kaynak == "haber" else "kaldirma_talebi"
+        if kayit.kaynak == "haber":
+            return "anti_seo"
+        if kayit.kaynak == "llm":
+            return "llm_duzeltme"
+        return "kaldirma_talebi"
     if kayit.risk == "eski_icerik":
         return "arama_motoru"
     return None
