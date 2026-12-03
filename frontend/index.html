@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dijital Amel Defteri</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar" id="topbar" hidden>
+    <a class="wordmark" href="#/profil">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 4.5h11.5a2.5 2.5 0 0 1 2.5 2.5v14l-14-3.6a2.5 2.5 0 0 1-2-2.45V4.5z"/><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H18a2 2 0 0 1 2 2"/></svg>
+      <span>Amel Defteri</span>
+    </a>
+    <nav id="topnav">
+      <a href="#/profil" data-route="profil">Profil</a>
+      <a href="#/gecmis" data-route="gecmis">Geçmiş</a>
+      <a href="#" id="cikis-link">Çıkış</a>
+    </nav>
+  </header>
+
+  <main class="wrap" id="app"></main>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
